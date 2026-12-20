@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Video bridge",
+    "description": "Connect Dramily, Hailuo and Vidu to DSH with browser login cookies, no API key needed.",
+    "detail": "docs/DETAIL.md"
+  }
+}

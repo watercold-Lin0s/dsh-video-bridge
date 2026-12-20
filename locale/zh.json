@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "视频桥接",
+    "description": "用浏览器登录 cookie 把 Dramily、海螺与 Vidu 的视频能力接入 DSH，无需 API Key。",
+    "detail": "docs/DETAIL.md"
+  }
+}

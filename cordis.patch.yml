@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-video-bridge
+      name: '@local/dsh-video-bridge'
+      config: {}
