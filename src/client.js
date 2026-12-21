@@ -1,6 +1,6 @@
 /* Browser half of dsh-video-bridge: a settings page for three login cookies. */
 window.__ModuleLoader__.load({
-  id: 'dsh-video-bridge',
+  id: '@local/dsh-video-bridge',
   factory: (require) => {
     const React = require('react');
     const h = React.createElement;
