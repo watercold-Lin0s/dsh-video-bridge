@@ -106,6 +106,20 @@ export function normalizeConfig(raw) {
 }
 
 /**
+ * Read Updream's canonical keys from the shared dsh-video-bridge row.
+ * Unprefixed keys, including those used by other plugins, are ignored.
+ */
+export function normalizePluginConfig(raw) {
+  const source = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const mapped = {};
+  for (const field of Object.keys(DEFAULTS)) {
+    const value = source[`updream_${field}`];
+    if (value !== undefined) mapped[field] = value;
+  }
+  return normalizeConfig(mapped);
+}
+
+/**
  * Read the effective per-task wait budget.
  * @param config - a normalized configuration.
  * @returns milliseconds.

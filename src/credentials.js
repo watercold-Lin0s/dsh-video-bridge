@@ -16,6 +16,9 @@ export const PLATFORMS = ['dramily', 'hailuo', 'vidu'];
 
 export const CREDENTIAL_SCOPE = 'dsh-video-bridge';
 
+/** Optional Jimeng Cookie header kept in the same vault as the bridge cookies. */
+export const JIMENG_COOKIE_KEY = `${CREDENTIAL_SCOPE}/cookie-jimeng`;
+
 export function cookieKey(platform) {
   return `${CREDENTIAL_SCOPE}/cookie-${platform}`;
 }
@@ -90,4 +93,30 @@ export async function listCookies(credentials) {
     });
   }
   return rows;
+}
+
+/** Read an optional user-pasted Jimeng Cookie. Empty means "use the desktop DB". */
+export async function readJimengCookie(credentials) {
+  const record = await credentials.readRecord(JIMENG_COOKIE_KEY);
+  return record?.kind === 'api-key' && typeof record.key === 'string' && record.key !== ''
+    ? record.key
+    : '';
+}
+
+/** Save or replace the optional Jimeng Cookie without touching other records. */
+export async function saveJimengCookie(credentials, cookie) {
+  const text = String(cookie ?? '').trim();
+  if (text === '') throw new Error('cookie 不能为空');
+  const env = envOf({ label: '即梦', platform: 'jimeng', addedAt: new Date().toISOString() });
+  await credentials.modifyRecord(JIMENG_COOKIE_KEY, async () => ({
+    kind: 'api-key',
+    key: text,
+    ...env === undefined ? {} : { env },
+  }));
+  return { platform: 'jimeng', masked: maskCookie(text) };
+}
+
+/** Return to automatic Cookie database detection. */
+export async function deleteJimengCookie(credentials) {
+  await credentials.modifyRecord(JIMENG_COOKIE_KEY, async () => undefined);
 }

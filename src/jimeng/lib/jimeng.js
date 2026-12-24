@@ -15,7 +15,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { isIP } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 
@@ -606,107 +605,21 @@ function stamp() {
  * Download a finished asset into the workspace.
  * @returns the absolute saved path and byte size.
  */
-export const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
-const MAX_DOWNLOAD_REDIRECTS = 3
+export async function downloadAsset(url, directory, { prompt = '', historyId = '', index, ext = 'mp4' } = {}) {
+  await mkdir(directory, { recursive: true })
+  const suffix = index === undefined ? '' : `-${index + 1}`
+  const name = `${stamp()}-${slugify(prompt)}${historyId !== '' ? `-${historyId}` : ''}${suffix}.${ext}`
+  const target = join(directory, name)
 
-function isPrivateIPv4(host) {
-  const octets = host.split('.').map(Number)
-  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true
-  const [a, b] = octets
-  return a === 0 || a === 10 || a === 127 || a >= 224
-    || (a === 100 && b >= 64 && b <= 127)
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 0)
-    || (a === 192 && b === 168)
-    || (a === 198 && (b === 18 || b === 19))
-}
-
-function isPrivateHostname(hostname) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
-    || host.endsWith('.internal') || host.endsWith('.home.arpa')) return true
-  const family = isIP(host)
-  if (family === 4) return isPrivateIPv4(host)
-  // Asset URLs use a public DNS name or IPv4 literal. Rejecting IPv6 literals
-  // also covers loopback, ULA, link-local and IPv4-mapped private addresses.
-  if (family === 6) return true
-  return false
-}
-
-/**
- * Only let a result-response URL reach a public http(s) endpoint. This blocks
- * obvious SSRF targets (literal private addresses, localhost names, userinfo)
- * before fetch; it is not a DNS-rebinding-proof network sandbox.
- */
-export function validateAssetUrl(value) {
-  let url
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error('即梦返回的资源地址不是有效 URL')
-  }
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username !== '' || url.password !== '') {
-    throw new Error('拒绝下载：资源地址只允许不含账号信息的 http(s) URL')
-  }
-  if (isPrivateHostname(url.hostname)) {
-    throw new Error('拒绝下载：资源地址指向本机或内网')
-  }
-  return url
-}
-
-async function fetchAssetResponse(value, redirects = 0) {
-  const url = validateAssetUrl(value)
   let response
   try {
-    response = await fetch(url, { redirect: 'manual' })
+    response = await fetch(url)
   } catch (error) {
     throw describeNetworkError('资源下载', error)
   }
-  if ([301, 302, 303, 307, 308].includes(response.status)) {
-    await response.body?.cancel()
-    const location = response.headers.get('location')
-    if (location === null || redirects >= MAX_DOWNLOAD_REDIRECTS) {
-      throw new Error('下载失败：资源重定向次数过多或缺少目标地址')
-    }
-    return fetchAssetResponse(new URL(location, url).href, redirects + 1)
-  }
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw new Error(`下载失败 HTTP ${response.status}`)
-  }
-  return response
-}
-
-async function readAssetLimited(response) {
-  const declared = Number(response.headers.get('content-length'))
-  if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
-    await response.body?.cancel()
-    throw new Error('下载失败：资源超过 256 MiB 上限')
-  }
-  if (response.body === null) return Buffer.alloc(0)
-  const chunks = []
-  let total = 0
-  for await (const chunk of response.body) {
-    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-    total += part.byteLength
-    if (total > MAX_DOWNLOAD_BYTES) throw new Error('下载失败：资源超过 256 MiB 上限')
-    chunks.push(part)
-  }
-  return Buffer.concat(chunks, total)
-}
-
-export async function downloadAsset(url, directory, { prompt = '', historyId = '', index, ext = 'mp4' } = {}) {
-  const safeExt = ext === 'png' ? 'png' : 'mp4'
-  const safeHistoryId = String(historyId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
-  const suffix = index === undefined ? '' : `-${index + 1}`
-  const name = `${stamp()}-${slugify(prompt)}${safeHistoryId !== '' ? `-${safeHistoryId}` : ''}${suffix}.${safeExt}`
-  const target = join(directory, name)
-
-  const response = await fetchAssetResponse(url)
-  const buffer = await readAssetLimited(response)
+  if (!response.ok) throw new Error(`下载失败 HTTP ${response.status}`)
+  const buffer = Buffer.from(await response.arrayBuffer())
   if (buffer.length === 0) throw new Error('下载到的文件为空')
-  await mkdir(directory, { recursive: true })
   await writeFile(target, buffer)
   return { path: target, bytes: buffer.length, fileName: basename(target, extname(target)) }
 }

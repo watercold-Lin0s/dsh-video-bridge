@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Video bridge + Updream",
-    "description": "Browser-cookie bridge for Dramily, Hailuo and Vidu, plus Updream image, video, text and canvas generation. WorkBuddy-inspired UI.",
+    "title": "Video & generation",
+    "description": "Native video bridge, Updream and Jimeng integration with one settings surface, one tool registry, and host-managed credentials. No nested plugins.",
     "detail": "docs/DETAIL.md"
   }
 }

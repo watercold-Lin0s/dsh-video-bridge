@@ -1,89 +1,52 @@
 /**
- * Configuration boundary for the merged Jimeng tools.
- *
- * Jimeng lives under `config.jimeng` so its `pollIntervalMs` and friends never
- * collide with the video bridge or Updream settings in the same profile row.
- * The row is hand-editable, so every value is checked here before use.
+ * Jimeng settings are stored in the same flat dsh-video-bridge row as the
+ * bridge and Updream settings. The `jimeng_` prefix is the permanent config
+ * contract; internally the module uses short property names.
  */
-
-import { isAbsolute, resolve, sep } from 'node:path'
-
-/** Host kills a tool at 600 s; leave 30 s below that ceiling. */
-export const MAX_TOOL_TIMEOUT_MS = 570_000
-const TOOL_TIMEOUT_MARGIN_MS = 120_000
-
-/** Largest wait budget that keeps the derived tool timeout below the cap. */
-export const MAX_POLL_TIMEOUT_MS = MAX_TOOL_TIMEOUT_MS - TOOL_TIMEOUT_MARGIN_MS
-
-/** Defaults are deliberately conservative: no paid call until opted in. */
-export const DEFAULT_CONFIG = {
+export const JIMENG_DEFAULTS = Object.freeze({
   cookieDbPath: '',
-  cookieHeader: '',
   downloadDir: 'jimeng-output',
-  pollIntervalMs: 5000,
-  pollTimeoutMs: MAX_POLL_TIMEOUT_MS,
+  pollIntervalMs: 5_000,
+  pollTimeoutMs: 420_000,
   minCreditsToKeep: 0,
   allowSpend: false,
-}
+});
 
-function isPlainRecord(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+const PREFIX = 'jimeng_';
 
 function finiteInRange(value, min, max, fallback) {
-  if (value === null || value === '' || typeof value === 'boolean') return fallback
-  const number = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(number) && number >= min && number <= max ? number : fallback
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) && number >= min && number <= max ? number : fallback;
 }
 
-function safeTrimmedString(value) {
-  if (typeof value !== 'string') return undefined
-  if (value.includes('\0')) return undefined
-  return value.trim()
-}
-
-/**
- * Merge the nested Jimeng config over safe defaults. Wrong types fall back;
- * out-of-range polling values are rejected rather than reaching a timer.
- */
+/** Normalize the flat, user-editable plugin row into the Jimeng module config. */
 export function normalizeJimengConfig(raw) {
-  const source = isPlainRecord(raw) ? raw : {}
-  const config = { ...DEFAULT_CONFIG }
-
-  for (const field of ['cookieDbPath', 'cookieHeader', 'downloadDir']) {
-    const value = safeTrimmedString(source[field])
-    if (value !== undefined) config[field] = value
-  }
-  // A Cookie header is one line by definition. Never let a pasted newline
-  // reach fetch's Headers constructor from a profile file.
-  if (/[\r\n]/.test(config.cookieHeader)) config.cookieHeader = ''
-  if (!config.downloadDir) config.downloadDir = DEFAULT_CONFIG.downloadDir
-
-  config.pollIntervalMs = finiteInRange(source.pollIntervalMs, 1_000, 60_000, DEFAULT_CONFIG.pollIntervalMs)
-  config.pollTimeoutMs = finiteInRange(source.pollTimeoutMs, 10_000, MAX_POLL_TIMEOUT_MS, DEFAULT_CONFIG.pollTimeoutMs)
-  config.minCreditsToKeep = finiteInRange(source.minCreditsToKeep, 0, Number.MAX_SAFE_INTEGER, DEFAULT_CONFIG.minCreditsToKeep)
-  if (typeof source.allowSpend === 'boolean') config.allowSpend = source.allowSpend
-  return config
+  const source = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const read = (key) => source[`${PREFIX}${key}`];
+  const config = { ...JIMENG_DEFAULTS };
+  const dbPath = read('cookieDbPath');
+  if (typeof dbPath === 'string') config.cookieDbPath = dbPath.trim();
+  const downloadDir = read('downloadDir');
+  if (typeof downloadDir === 'string' && downloadDir.trim() !== '') config.downloadDir = downloadDir.trim();
+  config.pollIntervalMs = finiteInRange(read('pollIntervalMs'), 1_000, 60_000, JIMENG_DEFAULTS.pollIntervalMs);
+  // The host kills tools at 600 s. Jimeng's outer tool timeout adds 120 s to
+  // this poll budget, so the native ceiling is 450 s rather than the original
+  // standalone module's 1800 s (which could never finish inside DSH).
+  config.pollTimeoutMs = finiteInRange(read('pollTimeoutMs'), 120_000, 450_000, JIMENG_DEFAULTS.pollTimeoutMs);
+  config.minCreditsToKeep = finiteInRange(read('minCreditsToKeep'), 0, 1_000_000_000, 0);
+  const allow = read('allowSpend');
+  config.allowSpend = typeof allow === 'boolean' ? allow : false;
+  return config;
 }
 
-/** A budget that the DSH host cannot kill before the Jimeng tool returns. */
-export function toolTimeoutMs(config) {
-  return Math.max(config.pollTimeoutMs, TOOL_TIMEOUT_MARGIN_MS) + TOOL_TIMEOUT_MARGIN_MS
-}
-
-/**
- * Resolve a download directory strictly below the session working directory.
- * `downloadDir` is a subfolder name, not an absolute path or an escape hatch.
- */
-export function resolveDownloadDir(workingDir, configured) {
-  const base = resolve(workingDir)
-  const relative = typeof configured === 'string' && configured.trim() !== '' ? configured.trim() : DEFAULT_CONFIG.downloadDir
-  if (relative.includes('\0') || isAbsolute(relative)) {
-    throw new Error('jimeng downloadDir 必须是工作区内的相对子目录，不能使用绝对路径或空字节。')
-  }
-  const target = resolve(base, relative)
-  if (target === base || !target.startsWith(base.endsWith(sep) ? base : base + sep)) {
-    throw new Error('jimeng downloadDir 不能指向工作区之外。')
-  }
-  return target
+/** The browser-safe view of normalized Jimeng config. */
+export function publicJimengConfig(config) {
+  return {
+    cookieDbPath: config.cookieDbPath,
+    downloadDir: config.downloadDir,
+    pollIntervalMs: config.pollIntervalMs,
+    pollTimeoutMs: config.pollTimeoutMs,
+    minCreditsToKeep: config.minCreditsToKeep,
+    allowSpend: config.allowSpend === true,
+  };
 }

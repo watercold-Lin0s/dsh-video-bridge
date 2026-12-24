@@ -45,7 +45,7 @@ function publicConfig(config) {
   return out;
 }
 
-export function applyBridge(ctx, config) {
+export function mountBridge(ctx, config) {
   const cfg = config && typeof config === 'object' ? config : {};
   let lastError = '';
 

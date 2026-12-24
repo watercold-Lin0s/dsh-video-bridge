@@ -21,6 +21,10 @@
  * @module @local/dsh-jimeng-seedance
  */
 
+import { resolve } from 'node:path'
+import { deleteJimengCookie, saveJimengCookie } from '../credentials.js'
+import { normalizeJimengConfig, publicJimengConfig } from './config.js'
+
 import {
   IMAGE_RATIOS,
   VIDEO_RATIOS,
@@ -34,13 +38,9 @@ import {
   submitImage,
   submitVideo,
 } from './lib/jimeng.js'
-import { normalizeJimengConfig, resolveDownloadDir, toolTimeoutMs } from './config.js'
 
-export { DEFAULT_CONFIG, MAX_POLL_TIMEOUT_MS, MAX_TOOL_TIMEOUT_MS } from './config.js'
-
-export const name = 'jimeng-seedance'
-
-export const inject = ['tools']
+/** The host passes the vault reader here; it is not a serializable setting. */
+const vaultReaders = new WeakMap()
 
 function asRecord(value) {
   return typeof value === 'object' && value !== null ? value : {}
@@ -52,12 +52,11 @@ function asNonEmptyString(value) {
 
 /** Absolute cookie database path, resolved per call so a fresh login is picked up. */
 function resolveCookieDb(config) {
-  if (typeof config.cookieHeader === 'string' && config.cookieHeader.trim() !== '') return ''
   const dbPath = findCookieDb(config.cookieDbPath)
   if (dbPath === undefined) {
     throw new Error(
-      '没有找到即梦桌面端的 Cookies 数据库。请确认已安装「即梦 AI」客户端，'
-      + '或在插件配置里填写 cookieDbPath / cookieHeader。',
+      '没有找到即梦桌面端的 Cookies 数据库。请确认已安装并登录「即梦 AI」客户端，'
+      + '或在 DSH 设置 → 视频与生成 → 即梦中保存 Cookie，或配置 jimeng_cookieDbPath。',
     )
   }
   return dbPath
@@ -76,9 +75,14 @@ async function resolveWorkingDir(ctx, exec) {
   return service?.defaultDirectory ?? process.cwd()
 }
 
-/** Read the session cookie using config, honoring a manual override. */
-function readCookie(config) {
-  return readSessionCookie(resolveCookieDb(config), { override: config.cookieHeader })
+/** Prefer the encrypted DSH vault; otherwise read the signed-in desktop app. */
+async function readCookie(config) {
+  const vault = vaultReaders.get(config)
+  if (typeof vault === 'function') {
+    const saved = await vault()
+    if (typeof saved === 'string' && saved !== '') return saved
+  }
+  return readSessionCookie(resolveCookieDb(config), { override: '' })
 }
 
 /**
@@ -87,7 +91,7 @@ function readCookie(config) {
  */
 async function guardSpend(config, cookie) {
   if (config.allowSpend === false) {
-    throw new Error('插件配置 allowSpend 为 false，已禁止消耗积分的调用。改用 dryRun 检查请求，或把 allowSpend 设为 true。')
+    throw new Error('即梦生成已在插件设置中关闭（jimeng_allowSpend=false）。可先用 dryRun 检查请求，或在设置页开启后重试。')
   }
   const credit = await readCredit(cookie)
   if (credit.total <= 0) {
@@ -353,7 +357,7 @@ function createImageTool(ctx, config) {
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
-    timeoutMs: toolTimeoutMs(config),
+    timeoutMs: Math.max(config.pollTimeoutMs, 120000) + 120000,
     async execute(args, exec) {
       const record = asRecord(args)
       const prompt = asNonEmptyString(record.prompt)
@@ -403,7 +407,7 @@ function createImageTool(ctx, config) {
       if (record.download === false) return value
 
       const workingDir = await resolveWorkingDir(ctx, exec)
-      const target = resolveDownloadDir(workingDir, config.downloadDir)
+      const target = resolve(workingDir, config.downloadDir ?? 'jimeng-output')
       const saved = []
       const sizes = []
       for (const [index, url] of images.entries()) {
@@ -479,7 +483,7 @@ function createVideoTool(ctx, config) {
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
-    timeoutMs: toolTimeoutMs(config),
+    timeoutMs: Math.max(config.pollTimeoutMs, 120000) + 120000,
     async execute(args, exec) {
       const record = asRecord(args)
       const prompt = asNonEmptyString(record.prompt)
@@ -531,30 +535,116 @@ function createVideoTool(ctx, config) {
       if (record.download === false) return value
 
       const workingDir = await resolveWorkingDir(ctx, exec)
-      const target = resolveDownloadDir(workingDir, config.downloadDir)
+      const target = resolve(workingDir, config.downloadDir ?? 'jimeng-output')
       const saved = await downloadAsset(url, target, { prompt, historyId, ext: 'mp4' })
       return { ...value, savedPath: saved.path, bytes: saved.bytes }
     },
   }
 }
 
-/** Register the Jimeng tools. */
-export function apply(ctx, rawConfig) {
+/**
+ * Register Jimeng as a native part of dsh-video-bridge. The caller is the
+ * bundle's single host entry; Jimeng no longer has its own plugin identity,
+ * tool injection, system-prompt section, routes or credential scope.
+ */
+export function mountJimeng(ctx, rawConfig, options = {}) {
   const config = normalizeJimengConfig(rawConfig)
+  if (typeof options.readVaultCookie === 'function') vaultReaders.set(config, options.readVaultCookie)
 
   ctx.tools.register(createModelsTool(config))
   ctx.tools.register(createStatusTool(config))
   ctx.tools.register(createImageTool(ctx, config))
   ctx.tools.register(createVideoTool(ctx, config))
 
-  const systemPrompt = ctx.get('systemPrompt')
-  if (systemPrompt !== undefined) {
-    systemPrompt.section({
-      name: 'tool:jimeng',
-      order: 900,
-      text: 'jimeng_image 与 jimeng_video 会真实消耗即梦账号积分。'
-        + '先用 jimeng_models 确认可用模型、用 jimeng_status 看余额；'
-        + '不确定参数时先带 dryRun 跑一次（不消耗积分），确认无误再去掉 dryRun 提交。',
+  if (typeof ctx.inject !== 'function') return
+  ctx.inject(['webServer'], (webCtx) => {
+    const BASE = '/plugins/dsh-video-bridge/jimeng'
+    const disposers = []
+    const send = (res, status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(body))
+    }
+    const route = (path, method, handler) => {
+      disposers.push(webCtx.webServer.register({
+        kind: 'exact',
+        path,
+        handler: async (req, res) => {
+          if (req.method !== method) return send(res, 405, { ok: false, error: 'method not allowed' })
+          const address = req.socket?.remoteAddress ?? ''
+          if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)) {
+            return send(res, 403, { ok: false, error: 'loopback only' })
+          }
+          try {
+            const result = await handler(req)
+            send(res, 200, { ok: true, data: result })
+          } catch (cause) {
+            send(res, 200, { ok: false, error: String(cause?.message ?? cause) })
+          }
+        },
+      }))
+    }
+    const readBody = async (req, limit = 1024 * 1024) => {
+      const chunks = []
+      let total = 0
+      for await (const chunk of req) {
+        total += chunk.length
+        if (total > limit) throw new Error('请求体过大')
+        chunks.push(chunk)
+      }
+      return Buffer.concat(chunks).toString('utf8')
+    }
+    const sourceOf = async () => {
+      if (typeof options.readVaultCookie !== 'function') return 'desktop'
+      try { return (await options.readVaultCookie()) === '' ? 'desktop' : 'vault' } catch { return 'desktop' }
+    }
+
+    route(`${BASE}/status`, 'GET', async () => {
+      const cookieSource = await sourceOf()
+      try {
+        const credit = await readCredit(await readCookie(config))
+        return { config: publicJimengConfig(config), cookieSource, connected: true, credit, error: '' }
+      } catch (cause) {
+        return { config: publicJimengConfig(config), cookieSource, connected: false, credit: null, error: String(cause?.message ?? cause) }
+      }
     })
-  }
+
+    route(`${BASE}/config`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}')
+      const patch = {}
+      for (const field of ['cookieDbPath', 'downloadDir']) {
+        if (typeof body[field] === 'string') patch[field] = body[field].trim()
+      }
+      for (const field of ['pollIntervalMs', 'pollTimeoutMs', 'minCreditsToKeep']) {
+        if (typeof body[field] === 'number' && Number.isFinite(body[field])) patch[field] = body[field]
+      }
+      if (typeof body.allowSpend === 'boolean') patch.allowSpend = body.allowSpend
+      const entry = ctx.fiber?.entry
+      const editor = ctx.get?.('configEditor')
+      if (Object.keys(patch).length > 0) {
+        if (entry === undefined || editor === undefined) throw new Error('当前 profile 无法保存配置（缺少配置编辑器）')
+        const prefixed = {}
+        for (const [key, value] of Object.entries(patch)) prefixed[`jimeng_${key}`] = value
+        // The config edit restarts the plugin, so flush the HTTP answer first.
+        setTimeout(() => {
+          void editor.edit(entry, (current) => ({ ...current, ...prefixed })).catch((cause) => {
+            ctx.logger?.warn?.(`[dsh-video-bridge] Jimeng 配置写入失败：${String(cause?.message ?? cause)}`)
+          })
+        }, 0)
+        return { applied: true, config: publicJimengConfig(normalizeJimengConfig({ ...rawConfig, ...prefixed })) }
+      }
+      return { applied: false, config: publicJimengConfig(config) }
+    })
+
+    route(`${BASE}/cookie`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}')
+      return saveJimengCookie(ctx.credentials, body.cookie)
+    })
+
+    route(`${BASE}/cookie`, 'DELETE', async () => {
+      await deleteJimengCookie(ctx.credentials)
+      return { deleted: true, cookieSource: 'desktop' }
+    })
+
+    ctx.effect(() => () => { for (const dispose of disposers) try { dispose() } catch { /* already gone */ } })
+  })
 }

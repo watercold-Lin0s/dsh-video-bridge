@@ -16,17 +16,14 @@
 import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, resolve } from 'node:path';
 
-import { annotatedModels, normalizeConfig, taskTimeoutOf } from './config.js';
-import { AccountStore, CREDENTIAL_SCOPE, maskKey, publicAccount } from './accounts.js';
+import { annotatedModels, normalizePluginConfig, taskTimeoutOf } from './config.js';
+import { AccountStore, CREDENTIAL_SCOPE, isAccountId, maskKey, publicAccount } from './accounts.js';
 import { UpdreamClient, UpdreamError, normalizeBaseURL } from './upstream.js';
 import { cliLogin, cliStatus, CliError, runCli } from './cli.js';
 import { registerTools } from './tools.js';
 
 /** Host route prefix; the browser half mirrors these paths. */
-const ROUTE_BASE = '/plugins/dsh-connect-updream';
-
-export const name = 'dsh-connect-updream';
-export const inject = ['tools', 'credentials'];
+const ROUTE_BASE = '/plugins/dsh-video-bridge/updream';
 
 /** Image bytes accepted for one upload; Updream's own limit is 20 MB. */
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -208,10 +205,10 @@ function publicConfig(config, connected) {
  * @param ctx - the plugin's owning context.
  * @param config - the validated row config.
  */
-export function applyUpdream(ctx, rawConfig) {
+export function mountUpdream(ctx, rawConfig) {
   // The profile's patch row is user-editable, so nothing below trusts its
   // shape: one normalization here means no later reader has to re-check.
-  const config = normalizeConfig(rawConfig);
+  const config = normalizePluginConfig(rawConfig);
   const credentials = ctx.credentials;
   /** Last upstream failure, surfaced on the diagnostics tab. */
   let lastError = '';
@@ -321,8 +318,10 @@ export function applyUpdream(ctx, rawConfig) {
     if (entry === undefined || editor === undefined) {
       throw new Error('当前 profile 无法保存配置（缺少配置编辑器）：请改用 cordis.patch.yml 配置本插件');
     }
-    return editor.edit(entry, (current) => ({ ...current, ...patch })).catch((cause) => {
-      ctx.logger?.warn?.(`[dsh-connect-updream] 配置写入失败：${String(cause?.message ?? cause)}`);
+    const prefixed = {};
+    for (const [key, value] of Object.entries(patch)) prefixed[`updream_${key}`] = value;
+    return editor.edit(entry, (current) => ({ ...current, ...prefixed })).catch((cause) => {
+      ctx.logger?.warn?.(`[dsh-video-bridge] Updream 配置写入失败：${String(cause?.message ?? cause)}`);
     });
   };
 
@@ -520,6 +519,7 @@ export function applyUpdream(ctx, rawConfig) {
     route(`${ROUTE_BASE}/accounts/credits`, 'POST', async (req) => {
       const body = JSON.parse(await readBody(req) || '{}');
       const id = String(body.id ?? '');
+      if (!isAccountId(id)) throw new Error('账号 ID 不合法');
       const record = await credentials.readRecord(`${CREDENTIAL_SCOPE}/${id}`);
       const key = record !== undefined && record.kind === 'api-key' && typeof record.key === 'string' ? record.key : '';
       if (key === '') throw new Error('没有这个账号');

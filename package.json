@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-video-bridge",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Browser-cookie bridge for Dramily, Hailuo and Vidu plus full Updream and Jimeng image/video tools (merged)",
+  "description": "Native video bridge for Dramily, Hailuo, Vidu, Updream and Jimeng under one DSH plugin",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
@@ -11,7 +11,6 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./icon-updream": "./icons/updream.svg",
     "./package.json": "./package.json"
   },
   "files": [
@@ -26,7 +25,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node tests/build_client.mjs",
+    "build": "node --check src/index.js && node --check src/client.js",
     "test": "node tests/run.mjs"
   },
   "engines": {
@@ -40,9 +39,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   }

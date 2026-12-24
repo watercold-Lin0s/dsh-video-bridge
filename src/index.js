@@ -1,23 +1,23 @@
 /**
- * Host half of the merged dsh-video-bridge bundle.
+ * Native host entry for dsh-video-bridge.
  *
- * Combines the original Dramily / Hailuo / Vidu cookie bridge with the full
- * Updream host plugin (generation, canvas, projects, accounts) and the Jimeng
- * image/video tools. Legacy settings stay in their original flat slots;
- * Jimeng is isolated under `config.jimeng` because generic names such as
- * `pollIntervalMs` already mean something else in this merged config.
+ * There is one plugin, one config row and one credential namespace. The
+ * original bridge cookies plus Updream accounts and the optional Jimeng cookie
+ * all live under `dsh-video-bridge`. Capabilities live in internal modules;
+ * only this file exports a Cordis plugin and its apply().
  */
 
-import { applyBridge } from './bridge.js';
-import { applyUpdream } from './updream/index.js';
-import { apply as applyJimeng } from './jimeng/index.js';
+import { mountBridge } from './bridge.js';
+import { readJimengCookie } from './credentials.js';
+import { mountUpdream } from './updream/index.js';
+import { mountJimeng } from './jimeng/index.js';
 
 export const name = 'dsh-video-bridge';
 export const inject = ['tools', 'credentials'];
 
-export function apply(ctx, config = {}) {
-  const source = config !== null && typeof config === 'object' ? config : {};
-  applyBridge(ctx, source);
-  applyUpdream(ctx, source);
-  applyJimeng(ctx, source.jimeng);
+export function apply(ctx, rawConfig = {}) {
+  const config = rawConfig !== null && typeof rawConfig === 'object' && !Array.isArray(rawConfig) ? rawConfig : {};
+  mountBridge(ctx, config);
+  mountUpdream(ctx, config);
+  mountJimeng(ctx, config, { readVaultCookie: () => readJimengCookie(ctx.credentials) });
 }

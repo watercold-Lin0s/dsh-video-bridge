@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 
 /** Credential scope; every record this plugin owns lives under it. */
-export const CREDENTIAL_SCOPE = 'dsh-connect-updream';
+export const CREDENTIAL_SCOPE = 'dsh-video-bridge/updream';
 
 /** The pointer record naming the active account id. */
 const ACTIVE_ID = 'active';
