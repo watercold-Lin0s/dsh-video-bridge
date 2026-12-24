@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "视频桥接",
-    "description": "用浏览器登录 cookie 把 Dramily、海螺与 Vidu 的视频能力接入 DSH，无需 API Key。",
+    "title": "视频桥接 + Updream",
+    "description": "用浏览器 Cookie 接入 Dramily、海螺、Vidu，并整合 Updream 的图片、视频、文本生成与画布能力，界面参考 WorkBuddy 插件。",
     "detail": "docs/DETAIL.md"
   }
 }

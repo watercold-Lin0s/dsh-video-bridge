@@ -1,4 +1,13 @@
 - insert:
     - id: dsh-video-bridge
       name: '@local/dsh-video-bridge'
-      config: {}
+      config:
+        jimeng:
+          cookieDbPath: ''
+          cookieHeader: ''
+          downloadDir: jimeng-output
+          pollIntervalMs: 5000
+          pollTimeoutMs: 450000
+          minCreditsToKeep: 0
+          # 默认关闭付费生成；核实模型、余额和 dryRun 后再改为 true
+          allowSpend: false

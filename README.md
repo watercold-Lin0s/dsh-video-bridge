@@ -1,6 +1,6 @@
 # 视频桥接（dsh-video-bridge）
 
-用浏览器登录态（Cookie）把 Dramily、海螺（Hailuo）与 Vidu 接入 DeepSeek Harness。不需要 API Key，不额外付费。
+用本机登录态把 Dramily、海螺（Hailuo）、Vidu、Updream 与即梦 AI 接入 DeepSeek Harness。视频桥接复用浏览器 Cookie；Updream 使用自身 API Key；即梦复用已登录的桌面客户端。
 
 ## 功能
 
@@ -47,3 +47,22 @@
 - Cookie 等同于登录态，请妥善保管；平台可能检测自动化请求并限制。
 - 海外 Vidu 站点需要 AWS WAF challenge token，本插件未实现；请在国内站点使用。
 - 本插件只调用用户自己配置的端点，不上传 Cookie 到任何第三方。
+
+## 已融合 Updream（v0.2.0）
+
+`dsh-connect-updream` v0.3.2 已完整并入本插件，原 Updream 插件已在 profile 中禁用。
+
+- 「设置 → Updream」保留账号池、模型开关、能力开关、诊断、项目与画布全部配置，且原配置值原样迁移。
+- 「设置 → 视频桥接」保留三平台 Cookie 与端点配置，UI 参考 WorkBuddy 插件重做：品牌方块标题、绿点状态徽章、卡片化分区、胶囊页签与主题令牌配色（明暗双主题自适应）。
+- 输入框右侧的 Updream 积分读数、13 个 `updream_*` 工具与 4 个 `video_bridge_*` 工具同时可用。
+- 宿主端 `src/index.js` 同时调用 `applyBridge` 与 `applyUpdream`；浏览器端 `src/client.js` 由 `src/client-video-bridge.js` 与 `src/client-updream.js` 拼接而成，各自注册独立的 `settings.section`。
+- 详见 `docs/UP-DREAM-DETAIL.md` 与 `docs/UP-DREAM-UI-REDESIGN.md`。
+
+## 已融合即梦 AI（v0.3.0）
+
+上游 [`MokoKing666/dsh-jimeng`](https://github.com/MokoKing666/dsh-jimeng) 的精确 commit [`5860d43453bce57e76fe734fcb568bdb7338851c`](https://github.com/MokoKing666/dsh-jimeng/commit/5860d43453bce57e76fe734fcb568bdb7338851c)（MIT，© MokoKing666）已并入 `src/jimeng/`。
+
+- 新增 4 个工具：`jimeng_models`、`jimeng_status`、`jimeng_image`、`jimeng_video`；模型列表实时读取，图像/视频生成会真实消耗即梦账号积分。
+- 配置统一放在 `config.jimeng`，与视频桥接和 Updream 的通用字段隔离；默认 `allowSpend: false`，需要用户显式开启付费生成。先看余额、用 `dryRun: true` 规划请求，再提交。
+- 轮询超时适配 DSH 约 600 秒的工具上限，下载目录限制在工作区内，下载有协议/内网字面地址过滤、重定向次数与大小限制。完整说明、限制和配置示例见 `docs/JIMENG.md`。
+- 许可证归档在 `LICENSES/dsh-jimeng-MIT.txt`。本地已安装的旧版插件不会因修改本仓库源码而自动更新；需要重新打包并在官方界面安装后才会生效。

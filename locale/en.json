@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Video bridge",
-    "description": "Connect Dramily, Hailuo and Vidu to DSH with browser login cookies, no API key needed.",
+    "title": "Video bridge + Updream",
+    "description": "Browser-cookie bridge for Dramily, Hailuo and Vidu, plus Updream image, video, text and canvas generation. WorkBuddy-inspired UI.",
     "detail": "docs/DETAIL.md"
   }
 }

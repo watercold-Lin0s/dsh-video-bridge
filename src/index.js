@@ -1,152 +1,23 @@
 /**
- * Host half of dsh-video-bridge.
+ * Host half of the merged dsh-video-bridge bundle.
  *
- * Keeps browser login cookies in the credential vault, serves the settings
- * page's loopback-only routes, and registers tools that talk to the three
- * platforms' private endpoints.
+ * Combines the original Dramily / Hailuo / Vidu cookie bridge with the full
+ * Updream host plugin (generation, canvas, projects, accounts) and the Jimeng
+ * image/video tools. Legacy settings stay in their original flat slots;
+ * Jimeng is isolated under `config.jimeng` because generic names such as
+ * `pollIntervalMs` already mean something else in this merged config.
  */
 
-import { PLATFORMS, readCookie, saveCookie, deleteCookie, listCookies, maskCookie } from './credentials.js';
-import { probe, balance, settingsFor, DEFAULTS } from './adapters.js';
-import { registerTools } from './tools.js';
-
-const ROUTE_BASE = '/plugins/dsh-video-bridge';
+import { applyBridge } from './bridge.js';
+import { applyUpdream } from './updream/index.js';
+import { apply as applyJimeng } from './jimeng/index.js';
 
 export const name = 'dsh-video-bridge';
 export const inject = ['tools', 'credentials'];
 
-function json(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(body));
-}
-
-async function readBody(req, limit = 256 * 1024) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw new Error('请求体过大');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-function isLoopback(req) {
-  const address = req.socket?.remoteAddress ?? '';
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
-}
-
-/**
- * Public config: defaults merged with overrides, no secrets.
- */
-function publicConfig(config) {
-  const out = {};
-  for (const platform of PLATFORMS) {
-    out[platform] = settingsFor(platform, config);
-  }
-  return out;
-}
-
-export function apply(ctx, config) {
-  const cfg = config && typeof config === 'object' ? config : {};
-  let lastError = '';
-
-  /** Persist an endpoint override through the config editor (never the vault). */
-  const saveConfig = (patch) => {
-    const entry = ctx.fiber.entry;
-    const editor = ctx.get('configEditor');
-    if (entry === undefined || editor === undefined) {
-      throw new Error('当前 profile 无法保存配置：请手动编辑 cordis.patch.yml');
-    }
-    return editor.edit(entry, (current) => ({ ...current, ...patch })).catch((cause) => {
-      ctx.logger?.warn?.(`[dsh-video-bridge] 配置写入失败：${String(cause?.message ?? cause)}`);
-    });
-  };
-
-  const settings = {
-    get config() { return cfg; },
-    get credentials() { return ctx.credentials; },
-  };
-
-  ctx.effect(() => registerTools(ctx, settings));
-
-  ctx.inject(['webServer'], (webCtx) => {
-    const disposers = [];
-    const route = (path, method, handler) => {
-      disposers.push(webCtx.webServer.register({
-        kind: 'exact',
-        path,
-        handler: async (req, res) => {
-          if (req.method !== method) return json(res, 405, { ok: false, error: 'method not allowed' });
-          if (!isLoopback(req)) return json(res, 403, { ok: false, error: 'loopback only' });
-          try {
-            const result = await handler(req);
-            json(res, 200, { ok: true, data: result });
-          } catch (cause) {
-            lastError = String(cause?.message ?? cause);
-            json(res, 200, { ok: false, error: lastError });
-          }
-        },
-      }));
-    };
-
-    route(`${ROUTE_BASE}/status`, 'GET', async () => ({
-      config: publicConfig(cfg),
-      cookies: await listCookies(ctx.credentials),
-      lastError,
-    }));
-
-    route(`${ROUTE_BASE}/cookie`, 'POST', async (req) => {
-      const body = JSON.parse(await readBody(req) || '{}');
-      const platform = String(body.platform ?? '');
-      if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      const saved = await saveCookie(ctx.credentials, platform, body.cookie, body.label ?? '');
-      const result = await probe(platform, body.cookie, cfg);
-      return { ...saved, probe: result };
-    });
-
-    route(`${ROUTE_BASE}/cookie`, 'DELETE', async (req) => {
-      const body = JSON.parse(await readBody(req) || '{}');
-      const platform = String(body.platform ?? '');
-      if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      await deleteCookie(ctx.credentials, platform);
-      return { platform, deleted: true };
-    });
-
-    route(`${ROUTE_BASE}/probe`, 'POST', async (req) => {
-      const body = JSON.parse(await readBody(req) || '{}');
-      const platform = String(body.platform ?? '');
-      if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      const entry = await readCookie(ctx.credentials, platform);
-      if (entry === undefined) throw new Error(`${platform} 尚未配置 cookie`);
-      return probe(platform, entry.cookie, cfg);
-    });
-
-    route(`${ROUTE_BASE}/balance`, 'POST', async (req) => {
-      const body = JSON.parse(await readBody(req) || '{}');
-      const platform = String(body.platform ?? '');
-      if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      const entry = await readCookie(ctx.credentials, platform);
-      if (entry === undefined) throw new Error(`${platform} 尚未配置 cookie`);
-      return balance(platform, entry.cookie, cfg);
-    });
-
-    route(`${ROUTE_BASE}/config`, 'POST', async (req) => {
-      const patch = JSON.parse(await readBody(req) || '{}');
-      const allowed = new Set();
-      for (const platform of PLATFORMS) {
-        for (const key of Object.keys(DEFAULTS[platform])) allowed.add(`${platform}_${key}`);
-        allowed.add(`${platform}_bodyTemplate`);
-      }
-      const clean = {};
-      for (const [key, value] of Object.entries(patch)) {
-        if (!allowed.has(key)) continue;
-        clean[key] = typeof value === 'string' ? value : String(value ?? '');
-      }
-      await saveConfig(clean);
-      return { saved: clean };
-    });
-
-    return () => { for (const dispose of disposers) try { dispose(); } catch { /* gone */ } };
-  });
+export function apply(ctx, config = {}) {
+  const source = config !== null && typeof config === 'object' ? config : {};
+  applyBridge(ctx, source);
+  applyUpdream(ctx, source);
+  applyJimeng(ctx, source.jimeng);
 }

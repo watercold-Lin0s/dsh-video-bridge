@@ -47,3 +47,17 @@
 - Cookie 等同于登录态，请妥善保管；平台可能检测自动化请求并限制。
 - 海外 Vidu 站点需要 AWS WAF challenge token，本插件未实现；请在国内站点使用。
 - 本插件只调用用户自己配置的端点，不上传 Cookie 到任何第三方。
+
+## 已融合 Updream（v0.2.0）
+
+`dsh-connect-updream` v0.3.2 已完整并入本插件，原 Updream 插件已在 profile 中禁用。
+
+- 「设置 → Updream」保留账号池、模型开关、能力开关、诊断、项目与画布全部配置，且原配置值原样迁移。
+- 「设置 → 视频桥接」保留三平台 Cookie 与端点配置，UI 参考 WorkBuddy 插件重做：品牌方块标题、绿点状态徽章、卡片化分区、胶囊页签与主题令牌配色（明暗双主题自适应）。
+- 输入框右侧的 Updream 积分读数、13 个 `updream_*` 工具与 4 个 `video_bridge_*` 工具同时可用。
+- 宿主端 `src/index.js` 同时调用 `applyBridge` 与 `applyUpdream`；浏览器端 `src/client.js` 由 `src/client-video-bridge.js` 与 `src/client-updream.js` 拼接而成，各自注册独立的 `settings.section`。
+- 详见 `docs/UP-DREAM-DETAIL.md` 与 `docs/UP-DREAM-UI-REDESIGN.md`。
+
+## 已融合即梦 AI（v0.3.0）
+
+并入上游 `MokoKing666/dsh-jimeng` commit `5860d43453bce57e76fe734fcb568bdb7338851c`（MIT，© MokoKing666），代码位于 `src/jimeng/`。新增 `jimeng_models`、`jimeng_status`、`jimeng_image`、`jimeng_video` 四个工具。配置放在 `config.jimeng`，默认 `allowSpend: false`，工具超时上限适配宿主 600 秒限制，下载目录限制在会话工作区内。详见 `docs/JIMENG.md`，上游许可见 `LICENSES/dsh-jimeng-MIT.txt`。修改源码不改变当前实例已安装的旧版产物，实际安装或升级由用户通过官方界面决定。

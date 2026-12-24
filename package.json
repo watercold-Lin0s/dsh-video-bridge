@@ -1,16 +1,18 @@
 {
   "name": "@local/dsh-video-bridge",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Bridge Harness to Dramily, Hailuo and Vidu with browser login cookies",
+  "description": "Browser-cookie bridge for Dramily, Hailuo and Vidu plus full Updream and Jimeng image/video tools (merged)",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./client": "./src/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./icon-updream": "./icons/updream.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -18,8 +20,18 @@
     "src",
     "locale",
     "docs",
-    "icon.svg"
+    "LICENSES",
+    "icons",
+    "icon.svg",
+    "README.md"
   ],
+  "scripts": {
+    "build": "node tests/build_client.mjs",
+    "test": "node tests/run.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -29,7 +41,8 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
   }
