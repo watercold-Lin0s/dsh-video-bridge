@@ -23,6 +23,11 @@ window.__ModuleLoader__.load({
     const STATUS_PATH = {
       bridge: `${BASE}/status`, updream: `${BASE}/updream/status`, jimeng: `${BASE}/jimeng/status`,
     };
+    function statusPath(provider) {
+      const path = STATUS_PATH[provider.family === 'bridge' ? 'bridge' : provider.id];
+      if (!path) throw new Error(`未配置状态路由：${provider.id}`);
+      return path;
+    }
     const css = `
 .dvb-page{display:flex;flex-direction:column;gap:16px;padding:16px 0 8px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;font-family:inherit}
 .dvb-head{display:flex;align-items:center;gap:12px}
@@ -455,7 +460,7 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         const providers = catalog;
         if (providers.length === 0) return;
-        const results = await Promise.allSettled(providers.map((provider) => readJson(STATUS_PATH[provider.family])));
+        const results = await Promise.allSettled(providers.map((provider) => readJson(statusPath(provider))));
         const nextStates = {};
         const nextErrors = {};
         results.forEach((result, index) => {
@@ -511,7 +516,7 @@ window.__ModuleLoader__.load({
           return () => { try { dispose(); } catch { /* already gone */ } };
         });
       },
-      __internals: { App, ProviderPanel, ConfigSection, CredentialSection, CapabilitySection, ToolsSection, buildDraft, serializeDraft },
+      __internals: { App, ProviderPanel, ConfigSection, CredentialSection, CapabilitySection, ToolsSection, buildDraft, serializeDraft, statusPath },
     };
   },
 });

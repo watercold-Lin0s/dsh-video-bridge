@@ -171,7 +171,10 @@ const jimengFields = fieldsOf(providerById('jimeng'));
 check(jimengFields.every((field) => field.configKey === `jimeng_${field.key}`), 'Jimeng catalog maps every canonical key to its persisted prefix');
 check(jimengFields.map((field) => field.key).sort().join(',') === Object.keys(JIMENG_DEFAULTS).sort().join(','), 'Jimeng catalog exposes every native config key');
 check(providerById('updream').tools.length === 13 && providerById('jimeng').tools.length === 4, 'native tool contracts cover every registered model tool');
-const { buildDraft, serializeDraft } = browser.__internals;
+const { buildDraft, serializeDraft, statusPath } = browser.__internals;
+for (const [id, expected] of [['dramily', '/plugins/dsh-video-bridge/status'], ['hailuo', '/plugins/dsh-video-bridge/status'], ['vidu', '/plugins/dsh-video-bridge/status'], ['updream', '/plugins/dsh-video-bridge/updream/status'], ['jimeng', '/plugins/dsh-video-bridge/jimeng/status']]) {
+  check(statusPath(providerById(id)) === expected, `${id}: browser status request uses its registered host route`);
+}
 const sampleUpdream = normalizePluginConfig({
   updream_allowImageTools: true, updream_cliPath: '/opt/updream', updream_imageModels: ['m1', 'm2'],
   updream_pollIntervalMs: 600000, updream_taskTimeoutMs: 120000,
