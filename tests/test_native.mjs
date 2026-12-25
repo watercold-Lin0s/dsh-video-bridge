@@ -150,7 +150,12 @@ check(browser.name === 'dsh-video-bridge' && browser.inject.length === 1 && brow
 browser.apply({ slots: fakeSlots });
 check(registered?.meta?.name === 'settings.section' && registered.meta.id === 'dsh-video-bridge', 'one native settings section is registered');
 check(typeof registered.component === 'function', 'settings section renders the unified App');
-check(clientSource.includes("tab === 'bridge'") && clientSource.includes("tab === 'jimeng'") && clientSource.includes("tab === 'updream'"), 'unified page covers bridge, Jimeng and Updream');
+const vendorTabs = browser.__internals.VENDOR_TABS;
+check(Array.isArray(vendorTabs) && vendorTabs.map((vendor) => vendor.id).join(',') === 'dramily,hailuo,vidu,updream,jimeng', 'one tab is declared for every vendor');
+check(vendorTabs.every((vendor) => typeof vendor.name === 'string' && vendor.name.length > 0), 'every vendor tab has a label');
+check(clientSource.includes('VENDOR_TABS.map((vendor) =>') && clientSource.includes("useState('dramily')"), 'the tab bar renders all vendors and opens on a vendor');
+check(clientSource.includes('bridgePlatform && h(PlatformCard') && clientSource.includes("tab === 'updream' && h(UpdreamPanel") && clientSource.includes("tab === 'jimeng' && h(JimengPanel"), 'each vendor tab renders only its own settings panel');
+check(!clientSource.includes("tab === 'bridge'") && !clientSource.includes('function BridgePanel'), 'there is no combined bridge tab grouping multiple vendors');
 check(!clientSource.includes('dsh-connect-updream') && !clientSource.includes('dsh-jimeng-seedance'), 'browser source has no independent connector module names');
 for (const route of ['/status', '/updream/status', '/jimeng/status', '/updream/accounts/activate', '/jimeng/config', '/cookie']) {
   check(clientSource.includes(route), `browser calls consolidated route suffix ${route}`);

@@ -24,6 +24,11 @@ window.__ModuleLoader__.load({
       { id: 'hailuo', name: '海螺 Hailuo', hint: 'hailuoai.video · MiniMax' },
       { id: 'vidu', name: 'Vidu', hint: 'vidu.cn · 生数科技' },
     ];
+    const VENDOR_TABS = [
+      ...PLATFORMS.map(({ id, name }) => ({ id, name })),
+      { id: 'updream', name: 'Updream' },
+      { id: 'jimeng', name: '即梦' },
+    ];
 
     const CSS = `
 .dvb-page{display:flex;flex-direction:column;gap:16px;padding:16px 0 8px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;font-family:inherit}
@@ -32,8 +37,8 @@ window.__ModuleLoader__.load({
 .dvb-head-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .dvb-head-title{margin:0;font-size:15px;font-weight:600;line-height:1.4}
 .dvb-head-desc{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dvb-tabs{display:flex;gap:8px;align-items:stretch}
-.dvb-tab{appearance:none;font:inherit;cursor:pointer;flex:1;min-width:0;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:8px 12px;font-size:13px;font-weight:600;line-height:20px;text-align:left}
+.dvb-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.dvb-tab{appearance:none;font:inherit;cursor:pointer;flex:1 1 128px;min-width:0;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:8px 12px;font-size:13px;font-weight:600;line-height:20px;text-align:center}
 .dvb-tab-on{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
 .dvb-tab:focus-visible,.dvb-btn:focus-visible,.dvb-input:focus-visible,.dvb-textarea:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dvb-stack{display:flex;flex-direction:column;gap:12px}
@@ -92,7 +97,7 @@ window.__ModuleLoader__.load({
         h('input', { type: 'checkbox', checked: checked === true, onChange: (event) => onChange(event.target.checked) }), label);
     }
 
-    function PlatformCard({ platform, status, onChanged }) {
+    function PlatformCard({ platform, status, onChanged, error }) {
       const [cookie, setCookie] = useState('');
       const action = useAction();
       const state = status?.cookies?.find((entry) => entry.platform === platform.id);
@@ -104,6 +109,7 @@ window.__ModuleLoader__.load({
             h('span', { className: `dvb-badge${configured ? ' dvb-badge-ok' : ''}` }, configured ? '已配置' : '未配置')),
           h('p', { className: 'dvb-desc' }, platform.hint)),
         h('div', { className: 'dvb-body' },
+          error && h(Notice, { tone: 'err' }, error),
           configured && h('p', { className: 'dvb-desc' }, `凭据库：${state.masked || '已保存'}${state.label ? ` · ${state.label}` : ''}`),
           h('textarea', { className: 'dvb-textarea', 'aria-label': `${platform.name} Cookie`, placeholder: '粘贴浏览器 Cookie；保存前不会读取已存 Cookie', value: cookie, onChange: (event) => setCookie(event.target.value) }),
           h('div', { className: 'dvb-row' },
@@ -120,13 +126,6 @@ window.__ModuleLoader__.load({
               try { return await call(`${BASE}/cookie`, { method: 'DELETE', body: JSON.stringify({ platform: platform.id }) }); } finally { await onChanged(); }
             }, '已从凭据库删除') }, '删除')),
           h(Notice, action.notice)));
-    }
-
-    function BridgePanel({ status, onChanged, error }) {
-      return h('div', { className: 'dvb-stack' },
-        h('p', { className: 'dvb-desc' }, '原版视频桥接：Cookie 仅保存在 DSH 凭据库（dsh-video-bridge），由本机服务读取，不写入配置或浏览器存储。'),
-        error && h(Notice, { tone: 'err' }, error),
-        PLATFORMS.map((platform) => h(PlatformCard, { key: platform.id, platform, status, onChanged })));
     }
 
     function JimengPanel({ status, onChanged, error }) {
@@ -211,7 +210,7 @@ window.__ModuleLoader__.load({
     }
 
     function App() {
-      const [tab, setTab] = useState('bridge');
+      const [tab, setTab] = useState('dramily');
       const [bridge, setBridge] = useState(null);
       const [updream, setUpdream] = useState(null);
       const [jimeng, setJimeng] = useState(null);
@@ -227,7 +226,7 @@ window.__ModuleLoader__.load({
         setErrors(next);
       }, []);
       useEffect(() => { void refresh(); }, [refresh]);
-      const tabs = [['bridge', '视频桥接'], ['jimeng', '即梦'], ['updream', 'Updream']];
+      const bridgePlatform = PLATFORMS.find((platform) => platform.id === tab);
       return h('div', { className: 'dvb-page' },
         h('style', { 'data-dsh-video-bridge': '' }, CSS),
         h('div', { className: 'dvb-head' },
@@ -236,10 +235,10 @@ window.__ModuleLoader__.load({
             h('h2', { className: 'dvb-head-title' }, '视频与生成'),
             h('p', { className: 'dvb-head-desc' }, 'Dramily · Hailuo · Vidu · 即梦 · Updream，共用一套原生配置、凭据库和工具注册。'))),
         h('div', { className: 'dvb-tabs', role: 'tablist' },
-          tabs.map(([id, label]) => h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': tab === id, className: `dvb-tab${tab === id ? ' dvb-tab-on' : ''}`, onClick: () => setTab(id) }, label))),
-        tab === 'bridge' && h(BridgePanel, { status: bridge, onChanged: refresh, error: errors.bridge }),
-        tab === 'jimeng' && h(JimengPanel, { status: jimeng, onChanged: refresh, error: errors.jimeng }),
-        tab === 'updream' && h(UpdreamPanel, { status: updream, onChanged: refresh, error: errors.updream }));
+          VENDOR_TABS.map((vendor) => h('button', { key: vendor.id, type: 'button', role: 'tab', 'aria-selected': tab === vendor.id, className: `dvb-tab${tab === vendor.id ? ' dvb-tab-on' : ''}`, onClick: () => setTab(vendor.id) }, vendor.name))),
+        bridgePlatform && h(PlatformCard, { key: bridgePlatform.id, platform: bridgePlatform, status: bridge, onChanged: refresh, error: errors.bridge }),
+        tab === 'updream' && h(UpdreamPanel, { status: updream, onChanged: refresh, error: errors.updream }),
+        tab === 'jimeng' && h(JimengPanel, { status: jimeng, onChanged: refresh, error: errors.jimeng }));
     }
 
     return {
@@ -256,7 +255,7 @@ window.__ModuleLoader__.load({
           return () => { try { dispose(); } catch { /* already gone */ } };
         });
       },
-      __internals: { App, BridgePanel, JimengPanel, UpdreamPanel, PLATFORMS },
+      __internals: { App, PlatformCard, JimengPanel, UpdreamPanel, PLATFORMS, VENDOR_TABS },
     };
   },
 });

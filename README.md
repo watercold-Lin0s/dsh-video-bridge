@@ -8,6 +8,8 @@
 
 所有对外身份都只有 `@local/dsh-video-bridge`：宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧配置别名。旧模块名、旧路由、旧配置键和旧浏览器导出均不读取。
 
+设置页按**供应商**划分页签：Dramily、海螺 Hailuo、Vidu、Updream、即梦各自一个独立页签，不再把前三家合在一个“视频桥接”页签里，也不按来源插件分组。
+
 ## 权限与凭据
 
 - 宿主只声明 `tools`、`credentials`。所有工具和 HTTP 路由由根 `apply` 统一注册。
