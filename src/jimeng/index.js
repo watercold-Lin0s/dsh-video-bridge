@@ -608,6 +608,24 @@ export function mountJimeng(ctx, rawConfig, options = {}) {
       }
     })
 
+    // The shared provider page drives these actions for every vendor. Keep
+    // Jimeng's native credit/catalog helpers as the implementation.
+    route(`${BASE}/probe`, 'POST', async () => {
+      const cookieSource = await sourceOf()
+      const credit = await readCredit(await readCookie(config))
+      return { connected: true, cookieSource, credit }
+    })
+
+    route(`${BASE}/balance`, 'POST', async () => {
+      const credit = await readCredit(await readCookie(config))
+      return { credit }
+    })
+
+    route(`${BASE}/models`, 'POST', async () => {
+      const catalog = await fetchCatalog(await readCookie(config))
+      return { catalog }
+    })
+
     route(`${BASE}/config`, 'POST', async (req) => {
       const body = JSON.parse(await readBody(req) || '{}')
       const patch = {}

@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import * as root from '../src/index.js';
 import * as updream from '../src/updream/index.js';
 import * as jimeng from '../src/jimeng/index.js';
@@ -10,6 +12,8 @@ import { normalizePluginConfig, annotatedModels, taskTimeoutOf } from '../src/up
 import { normalizeJimengConfig, publicJimengConfig, JIMENG_DEFAULTS } from '../src/jimeng/config.js';
 import { readJimengCookie, saveJimengCookie, deleteJimengCookie, JIMENG_COOKIE_KEY } from '../src/credentials.js';
 import { CREDENTIAL_SCOPE } from '../src/updream/accounts.js';
+import { PROVIDERS, PROVIDER_IDS, fieldsOf, providerById } from '../src/catalog.js';
+import { DEFAULTS } from '../src/adapters.js';
 
 let passed = 0;
 function check(condition, label) {
@@ -150,15 +154,75 @@ check(browser.name === 'dsh-video-bridge' && browser.inject.length === 1 && brow
 browser.apply({ slots: fakeSlots });
 check(registered?.meta?.name === 'settings.section' && registered.meta.id === 'dsh-video-bridge', 'one native settings section is registered');
 check(typeof registered.component === 'function', 'settings section renders the unified App');
-const vendorTabs = browser.__internals.VENDOR_TABS;
-check(Array.isArray(vendorTabs) && vendorTabs.map((vendor) => vendor.id).join(',') === 'dramily,hailuo,vidu,updream,jimeng', 'one tab is declared for every vendor');
-check(vendorTabs.every((vendor) => typeof vendor.name === 'string' && vendor.name.length > 0), 'every vendor tab has a label');
-check(clientSource.includes('VENDOR_TABS.map((vendor) =>') && clientSource.includes("useState('dramily')"), 'the tab bar renders all vendors and opens on a vendor');
-check(clientSource.includes('bridgePlatform && h(PlatformCard') && clientSource.includes("tab === 'updream' && h(UpdreamPanel") && clientSource.includes("tab === 'jimeng' && h(JimengPanel"), 'each vendor tab renders only its own settings panel');
+check(PROVIDER_IDS.join(',') === 'dramily,hailuo,vidu,updream,jimeng', 'one provider schema entry exists for every vendor');
+check(PROVIDERS.every((provider) => typeof provider.name === 'string' && provider.name.length > 0 && provider.auth?.kind), 'every provider has a label and credential description');
+check(PROVIDERS.every((provider) => provider.configGroups.length > 0 && provider.capabilities.length > 0 && provider.actions.length > 0 && provider.tools.length > 0), 'every provider declares config, capabilities, actions and tools');
+const allFields = PROVIDERS.flatMap(fieldsOf);
+check(new Set(allFields.map((field) => field.configKey)).size === allFields.length, 'persisted config keys are unique across providers');
+check(['text', 'url', 'textarea', 'checkbox', 'number', 'select', 'list'].every((type) => allFields.some((field) => field.type === type)), 'generic renderer schema covers every field type');
+for (const id of ['dramily', 'hailuo', 'vidu']) {
+  const provider = providerById(id);
+  check(fieldsOf(provider).filter((field) => field.key !== 'bodyTemplate').map((field) => field.key).sort().join(',') === Object.keys(DEFAULTS[id]).sort().join(','), `${id}: every runtime config field is exposed by the catalog`);
+}
+const updreamFields = fieldsOf(providerById('updream'));
+check(updreamFields.every((field) => field.configKey === `updream_${field.key}`), 'Updream catalog maps every canonical key to its persisted prefix');
+check(updreamFields.map((field) => field.key).sort().join(',') === Object.keys(normalizePluginConfig({})).sort().join(','), 'Updream catalog exposes exactly the runtime config keys including cliPath');
+const jimengFields = fieldsOf(providerById('jimeng'));
+check(jimengFields.every((field) => field.configKey === `jimeng_${field.key}`), 'Jimeng catalog maps every canonical key to its persisted prefix');
+check(jimengFields.map((field) => field.key).sort().join(',') === Object.keys(JIMENG_DEFAULTS).sort().join(','), 'Jimeng catalog exposes every native config key');
+check(providerById('updream').tools.length === 13 && providerById('jimeng').tools.length === 4, 'native tool contracts cover every registered model tool');
+const { buildDraft, serializeDraft } = browser.__internals;
+const sampleUpdream = normalizePluginConfig({
+  updream_allowImageTools: true, updream_cliPath: '/opt/updream', updream_imageModels: ['m1', 'm2'],
+  updream_pollIntervalMs: 600000, updream_taskTimeoutMs: 120000,
+});
+const updreamDraft = buildDraft(providerById('updream'), { config: sampleUpdream });
+check(updreamDraft.updream_allowImageTools === true && updreamDraft.updream_imageModels === 'm1\nm2', 'Updream draft renders booleans and lists in the shared form');
+check(isDeepStrictEqual(JSON.parse(JSON.stringify(serializeDraft(providerById('updream'), updreamDraft))), sampleUpdream), 'Updream generic form round-trips every persistent field');
+const bridgeProvider = providerById('dramily');
+const bridgeDraft = buildDraft(bridgeProvider, { config: { dramily: { dramily_base: 'https://example.test', dramily_bodyTemplate: '{"a":1}' } } });
+const bridgePayload = serializeDraft(bridgeProvider, bridgeDraft);
+check(bridgePayload.dramily_base === 'https://example.test' && bridgePayload.dramily_bodyTemplate === '{"a":1}', 'bridge draft keeps prefixed keys and JSON template text');
+const jimengDraft = buildDraft(providerById('jimeng'), { config: publicJimengConfig(normalizeJimengConfig({})) });
+check(serializeDraft(providerById('jimeng'), jimengDraft).allowSpend === false, 'Jimeng generic form preserves safe default spending switch');
+check(clientSource.includes('readJson(`${BASE}/catalog`)') && clientSource.includes('provider.configGroups.map') && clientSource.includes('provider.tools.map'), 'browser loads provider schema and renders config/tools generically');
+check(!clientSource.includes('function UpdreamPanel') && !clientSource.includes('function JimengPanel') && !clientSource.includes('function PlatformCard'), 'no vendor has an independent hand-written settings panel');
+check(clientSource.includes("useState('dramily')") && clientSource.includes('catalog.map((item) => h(\'button\''), 'the tab bar is generated from the shared catalog and opens on a vendor');
 check(!clientSource.includes("tab === 'bridge'") && !clientSource.includes('function BridgePanel'), 'there is no combined bridge tab grouping multiple vendors');
 check(!clientSource.includes('dsh-connect-updream') && !clientSource.includes('dsh-jimeng-seedance'), 'browser source has no independent connector module names');
-for (const route of ['/status', '/updream/status', '/jimeng/status', '/updream/accounts/activate', '/jimeng/config', '/cookie']) {
+for (const route of ['/status', '/catalog', '/updream/status', '/updream/verify', '/updream/credits', '/updream/models', '/updream/projects', '/updream/cli/sync', '/jimeng/status', '/jimeng/probe', '/jimeng/balance', '/jimeng/models', '/updream/accounts/activate', '/cookie']) {
   check(clientSource.includes(route), `browser calls consolidated route suffix ${route}`);
 }
+
+// Exercise the real routes with a fake host. No network, CLI, or profile write.
+const smoke = fakeContext({});
+const edits = [];
+smoke.get = (name) => name === 'configEditor' ? { edit: async (_entry, fn) => { edits.push(await fn({})); } } : undefined;
+root.apply(smoke, {});
+async function callRoute(method, path, body) {
+  const route = smoke.routes.find((item) => item.path === `/plugins/dsh-video-bridge${path}`);
+  assert.ok(route, path);
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+  req.method = method;
+  req.socket = { remoteAddress: '127.0.0.1' };
+  let out = '';
+  await route.handler(req, { writeHead() {}, end(value) { out = value; } });
+  return JSON.parse(out);
+}
+const catalogResult = await callRoute('GET', '/catalog');
+check(catalogResult.ok && catalogResult.data.providers.length === 5, 'host serves the five-provider catalog');
+for (const path of ['/status', '/updream/status', '/jimeng/status']) {
+  const statusResult = await callRoute('GET', path);
+  check(statusResult.ok && typeof statusResult.data.config === 'object', `${path} exposes config for the generic form`);
+}
+check(!(await callRoute('POST', '/config', { dramily_bodyTemplate: '{bad' })).ok, 'bridge config route rejects invalid JSON templates');
+const savedBridge = await callRoute('POST', '/config', { dramily_base: 'https://example.test', dramily_bodyTemplate: '{"x":1}', hailuo_appId: '42' });
+check(savedBridge.ok && savedBridge.data.saved.hailuo_appId === '42', 'bridge config route accepts endpoints, templates and Hailuo signature fields');
+const savedUpdream = await callRoute('POST', '/updream/config', { cliPath: '/opt/updream', allowProjectDelete: true, pollIntervalMs: 600000, taskTimeoutMs: 120000, imageModels: ['m1'] });
+check(savedUpdream.ok && savedUpdream.data.config.cliPath === '/opt/updream' && savedUpdream.data.config.pollIntervalMs === 600000, 'Updream config route accepts CLI path and typed fields');
+const savedJimeng = await callRoute('POST', '/jimeng/config', { cookieDbPath: '/tmp/c.db', downloadDir: 'out', allowSpend: false, minCreditsToKeep: 12, pollIntervalMs: 3000, pollTimeoutMs: 420000 });
+check(savedJimeng.ok && savedJimeng.data.config.cookieDbPath === '/tmp/c.db' && savedJimeng.data.config.minCreditsToKeep === 12, 'Jimeng config route accepts every exposed field');
+await new Promise((resolve) => setTimeout(resolve, 30));
+check(edits.length === 3 && edits[1].updream_cliPath === '/opt/updream' && edits[2].jimeng_allowSpend === false, 'all three config routes hand prefixed writes to configEditor');
 
 console.log(`\nPASS — ${passed} checks`);

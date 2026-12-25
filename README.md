@@ -8,7 +8,9 @@
 
 所有对外身份都只有 `@local/dsh-video-bridge`：宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧配置别名。旧模块名、旧路由、旧配置键和旧浏览器导出均不读取。
 
-设置页按**供应商**划分页签：Dramily、海螺 Hailuo、Vidu、Updream、即梦各自一个独立页签，不再把前三家合在一个“视频桥接”页签里，也不按来源插件分组。
+设置页按**供应商**划分页签：Dramily、海螺 Hailuo、Vidu、Updream、即梦各自一个页签，但全部由同一份供应商目录（`src/catalog.js`）生成。每个页签都按相同顺序展示：概览、凭据、可用操作、能力矩阵、配置、工具和完整原始状态；不支持的能力统一标为“不支持”，不再有“三家只有一张 Cookie 卡、两家是独立后台”两套界面。
+
+页签里的验证、余额、模型目录、项目列表、CLI 同步、配置表单和工具开关都调用各供应商的真实接口/执行路径；返回结果显示为可展开的原始 JSON。这里写的是配置和调用入口，不会在打开设置页时自动生成、扣积分或删除项目。
 
 ## 权限与凭据
 
@@ -25,7 +27,9 @@
 - Updream：`updream_baseURL`、`updream_teamId`、`updream_cliPath`、`updream_taskTimeoutMs`、`updream_allowImageTools` 等。
 - 即梦：`jimeng_cookieDbPath`、`jimeng_downloadDir`、`jimeng_pollTimeoutMs`、`jimeng_allowSpend` 等。
 
-设置页可修改常用项、账号、验证开关和即梦 Cookie。其余高级项由 profile 的插件配置管理；修改源码或仓库不会自动替换当前实例正在运行的安装产物。
+每个页签的“配置”区列出该供应商运行时会读取的全部字段，包括桥接的端点、上传策略路径、请求体模板，海螺的客户端签名参数，Updream 的 CLI 路径、工具开关、轮询和模型白名单，以及即梦的数据库路径、下载目录、轮询与积分护栏。字段按组展示，读取真实状态回填；保存通过宿主 `configEditor` 写入 profile 并重载插件。需要重启后才能生效的字段会在保存后由新状态确认，不能把“已提交”当成字段已立即生效。`updream_showCreditsBadge` 可以保存，但当前没有对应徽标界面。
+
+设置页的凭据区和工具区会改变真实行为：添加 Cookie/API Key 会写入凭据库；打开 Updream 工具开关或即梦“允许真实提交”会扩大工具可执行的操作；桥接的端点与模板会直接决定请求发往哪里、带什么内容。修改源码或仓库不会自动替换当前实例已经加载的代码。
 
 ## 工具
 

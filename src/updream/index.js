@@ -184,6 +184,7 @@ function publicConfig(config, connected) {
   return {
     baseURL: config.baseURL,
     teamId: config.teamId,
+    cliPath: config.cliPath,
     defaultProjectId: config.defaultProjectId,
     allowImageTools: config.allowImageTools === true,
     allowVideoTools: config.allowVideoTools === true,
@@ -553,7 +554,7 @@ export function mountUpdream(ctx, rawConfig) {
         return statusDocument();
       }
       const patch = {};
-      for (const field of ['baseURL', 'teamId', 'defaultProjectId']) {
+      for (const field of ['baseURL', 'teamId', 'cliPath', 'defaultProjectId']) {
         if (typeof body[field] === 'string') patch[field] = body[field];
       }
       for (const field of ['allowImageTools', 'allowVideoTools', 'allowTextTool', 'allowCanvasTools', 'allowProjectDelete', 'showCreditsBadge']) {

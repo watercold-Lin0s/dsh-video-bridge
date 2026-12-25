@@ -29,6 +29,13 @@ export const DEFAULTS = {
     generatePath: '/v2/api/multimodal/generate/video',
     statusPath: '/api/feed/detail?id={id}',
     uploadPath: '/v1/api/files/request_policy',
+    // Extra identifiers read by hailuo.js when producing the `yy` signature.
+    appId: '3001',
+    versionCode: '22203',
+    bizId: '0',
+    lang: 'zh-Hans',
+    uuid: '',
+    deviceId: '',
   },
   vidu: {
     base: 'https://service.vidu.cn',

@@ -7,8 +7,9 @@
  */
 
 import { PLATFORMS, readCookie, saveCookie, deleteCookie, listCookies, maskCookie } from './credentials.js';
-import { probe, balance, settingsFor, DEFAULTS } from './adapters.js';
+import { probe, balance, DEFAULTS } from './adapters.js';
 import { registerTools } from './tools.js';
+import { PROVIDERS, fieldsOf, providerById } from './catalog.js';
 
 const ROUTE_BASE = '/plugins/dsh-video-bridge';
 
@@ -35,12 +36,18 @@ function isLoopback(req) {
 }
 
 /**
- * Public config: defaults merged with overrides, no secrets.
+ * Public config: every catalog field by its persisted key, defaulted, no secrets.
  */
 function publicConfig(config) {
   const out = {};
   for (const platform of PLATFORMS) {
-    out[platform] = settingsFor(platform, config);
+    const values = {};
+    for (const field of fieldsOf(providerById(platform))) {
+      const raw = config?.[field.configKey];
+      const fallback = field.key === 'bodyTemplate' ? '' : DEFAULTS[platform][field.key];
+      values[field.configKey] = raw !== undefined && raw !== null && raw !== '' ? String(raw) : String(fallback ?? '');
+    }
+    out[platform] = values;
   }
   return out;
 }
@@ -49,16 +56,19 @@ export function mountBridge(ctx, config) {
   const cfg = config && typeof config === 'object' ? config : {};
   let lastError = '';
 
-  /** Persist an endpoint override through the config editor (never the vault). */
-  const saveConfig = (patch) => {
+  /** Persist bridge settings through the config editor (never the vault). */
+  const saveConfigLater = (patch) => {
     const entry = ctx.fiber.entry;
     const editor = ctx.get('configEditor');
     if (entry === undefined || editor === undefined) {
       throw new Error('当前 profile 无法保存配置：请手动编辑 cordis.patch.yml');
     }
-    return editor.edit(entry, (current) => ({ ...current, ...patch })).catch((cause) => {
-      ctx.logger?.warn?.(`[dsh-video-bridge] 配置写入失败：${String(cause?.message ?? cause)}`);
-    });
+    // A config edit reloads this plugin and tears down the route still answering.
+    setTimeout(() => {
+      Promise.resolve(editor.edit(entry, (current) => ({ ...current, ...patch }))).catch((cause) => {
+        ctx.logger?.warn?.(`[dsh-video-bridge] 配置写入失败：${String(cause?.message ?? cause)}`);
+      });
+    }, 0);
   };
 
   const settings = {
@@ -93,6 +103,10 @@ export function mountBridge(ctx, config) {
       cookies: await listCookies(ctx.credentials),
       lastError,
     }));
+
+    // The browser renders one generic provider form from this schema. No
+    // browser-side list of fields is allowed to drift from the host config.
+    route(`${ROUTE_BASE}/catalog`, 'GET', async () => ({ providers: PROVIDERS }));
 
     route(`${ROUTE_BASE}/cookie`, 'POST', async (req) => {
       const body = JSON.parse(await readBody(req) || '{}');
@@ -132,17 +146,23 @@ export function mountBridge(ctx, config) {
     route(`${ROUTE_BASE}/config`, 'POST', async (req) => {
       const patch = JSON.parse(await readBody(req) || '{}');
       const allowed = new Set();
-      for (const platform of PLATFORMS) {
-        for (const key of Object.keys(DEFAULTS[platform])) allowed.add(`${platform}_${key}`);
-        allowed.add(`${platform}_bodyTemplate`);
-      }
+      for (const platform of PLATFORMS) for (const field of fieldsOf(providerById(platform))) allowed.add(field.configKey);
       const clean = {};
       for (const [key, value] of Object.entries(patch)) {
         if (!allowed.has(key)) continue;
-        clean[key] = typeof value === 'string' ? value : String(value ?? '');
+        const text = typeof value === 'string' ? value : String(value ?? '');
+        if (key.endsWith('_bodyTemplate') && text.trim() !== '') {
+          let parsed;
+          try { parsed = JSON.parse(text); } catch { throw new Error(`${key} 不是合法 JSON。`); }
+          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error(`${key} 必须是 JSON 对象。`);
+          }
+        }
+        clean[key] = text;
       }
-      await saveConfig(clean);
-      return { saved: clean };
+      if (Object.keys(clean).length === 0) return { applied: false, saved: {} };
+      saveConfigLater(clean);
+      return { applied: true, saved: clean };
     });
 
     return () => { for (const dispose of disposers) try { dispose(); } catch { /* gone */ } };
