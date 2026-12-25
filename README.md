@@ -2,7 +2,8 @@
 
 一个原生 DSH 插件，把五类生成服务接入同一套工具、设置页和凭据库：
 
-- **Dramily、海螺、Vidu**：浏览器登录 Cookie → `video_bridge_*` 工具。
+- **Dramily**：浏览器登录 Cookie → `video_bridge_*` 工具。
+- **海螺、Vidu**：在浏览器 Cookie 与官方 API Key 两种独立认证方式中选择一种 → `video_bridge_*` 工具。
 - **Updream**：账号 API Key → `updream_*` 工具。
 - **即梦**：凭据库里的手动 Cookie，或本机桌面客户端登录态 → `jimeng_*` 工具。
 
@@ -12,17 +13,19 @@
 
 页签里的验证、余额、模型目录、项目列表、CLI 同步、配置表单和工具开关都调用各供应商的真实接口/执行路径；返回结果显示为可展开的原始 JSON。这里写的是配置和调用入口，不会在打开设置页时自动生成、扣积分或删除项目。
 
+海螺和 Vidu 的配置页提供“认证方式”。保存 Cookie 或 API Key 都只写入凭据库并做一次免费检查，**不会自动切换模式**；必须显式选择 `api` 才会使用官方 API。官方 API 的验证只检查本地 Key 是否已填写，不发探测请求；余额在开放平台控制台查看，插件明确返回“不支持”，不会猜测余额端点。生成与查询任务分别走海螺 `/v2/video_generation`、`/v2/query/video_generation/{id}` 和 Vidu `/ent/v2/text2video|img2video`、`/ent/v2/tasks/{id}/creations`。API 请求只携带对应 `Authorization`，不发送网页 Cookie、不跟随重定向；Cookie 模式仍走原网页接口。
+
 ## 权限与凭据
 
 - 宿主只声明 `tools`、`credentials`。所有工具和 HTTP 路由由根 `apply` 统一注册。
-- Updream API Key、即梦手动 Cookie 和浏览器 Cookie 写入 DSH `credentials`。命名空间分别是 `dsh-video-bridge/updream/*`、`dsh-video-bridge/cookie-jimeng` 和 `dsh-video-bridge/cookie-<platform>`；凭据值不进入 profile 或浏览器响应。
+- Updream API Key、即梦手动 Cookie、浏览器 Cookie 和官方 API Key 写入 DSH `credentials`。命名空间分别是 `dsh-video-bridge/updream/*`、`dsh-video-bridge/cookie-jimeng`、`dsh-video-bridge/cookie-<platform>` 和 `dsh-video-bridge/api-key-<platform>`；凭据值不进入 profile 或浏览器响应。删除一种凭据不会删除另一种。
 - 即梦优先使用凭据库 Cookie；没有时回退读取桌面客户端 SQLite，删除手动 Cookie 也回到桌面登录态。即梦默认 `jimeng_allowSpend=false`，只有显式改为 `true` 才允许提交可能扣积分的请求。
 - Updream 的 API 与 CLI 能力仍在内部模块 `src/updream/` 中；部分 CLI 命令会把 Key 放进子进程参数，这是需要了解的本地暴露面。参见 [DETAIL](docs/DETAIL.md)。
 - 即梦保留上游的下载、轮询和网络行为，配置范围及剩余限制见 [JIMENG](docs/JIMENG.md)。保存 Cookie 或打开自动付费前请先阅读。
 
 ## 配置
 
-桥接自身的 `base`、路径等仍用原来的短键。两个新接入域使用带前缀的平铺键，避免同名配置互相影响：
+桥接自身的 `base`、路径、海螺和 Vidu 的 `authMode`、`apiBase`、`apiModel`、`apiResolution` 等仍用原来的短键。两个新接入域使用带前缀的平铺键，避免同名配置互相影响：
 
 - Updream：`updream_baseURL`、`updream_teamId`、`updream_cliPath`、`updream_taskTimeoutMs`、`updream_allowImageTools` 等。
 - 即梦：`jimeng_cookieDbPath`、`jimeng_downloadDir`、`jimeng_pollTimeoutMs`、`jimeng_allowSpend` 等。

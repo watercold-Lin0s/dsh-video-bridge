@@ -42,11 +42,25 @@ function bridgeFields(id, defaults, extras = []) {
     key, configKey: `${id}_${key}`, label, type: 'text',
     placeholder: defaults[key] ?? '', ...extra,
   });
+  const authFields = defaults.authMode === undefined ? [] : [
+    f('authMode', '当前认证方式（生成与验证使用所选模式）', {
+      type: 'select',
+      options: [
+        { value: 'cookie', label: '浏览器 Cookie（网页登录态）' },
+        { value: 'api', label: '官方 API Key（开放平台）' },
+      ],
+      hint: '两种凭据分别保存，切换不会迁移或覆盖另一种凭据。官方 API 模式不提供余额查询。',
+    }),
+    f('apiBase', '官方 API 根地址', { type: 'url', hint: '仅官方 API 模式使用；与网页 API 根地址分开。' }),
+    f('apiModel', '官方 API 默认模型'),
+    f('apiResolution', '官方 API 默认分辨率'),
+  ];
   return [
     {
       id: 'connection', title: '连接与验证端点',
       fields: [
-        f('base', 'API 根地址', { type: 'url' }),
+        ...authFields,
+        f('base', defaults.authMode === undefined ? 'API 根地址' : '网页 API 根地址', { type: 'url' }),
         f('sessionPath', '会话/登录验证路径'),
         f('balancePath', '积分余额路径'),
         f('statsPath', '积分统计路径（可为空）'),
@@ -70,9 +84,24 @@ function bridgeFields(id, defaults, extras = []) {
 }
 
 function bridgeProvider(id, name, tagline, defaults, supported, extras = []) {
+  const hasApi = defaults.authMode !== undefined;
   return {
     id, name, tagline, family: 'bridge',
-    auth: { kind: 'cookie', label: '浏览器 Cookie', storage: 'DSH 凭据库' },
+    auth: hasApi
+      ? {
+          kind: 'cookie+api',
+          label: '浏览器 Cookie 或官方 API Key',
+          storage: 'DSH 凭据库（两种凭据分开保存）',
+          modes: [
+            { id: 'cookie', label: '浏览器 Cookie', description: '网页登录态，发送到网页 API；可查余额、提交和查询任务。' },
+            { id: 'api', label: '官方 API Key', description: '开放平台凭据，发送到官方 API；可提交和查询任务，不支持余额查询。' },
+          ],
+          apiKey: {
+            label: '官方 API Key', storage: 'DSH 凭据库',
+            authorization: id === 'hailuo' ? 'Authorization: Bearer <key>' : 'Authorization: Token <key>',
+          },
+        }
+      : { kind: 'cookie', label: '浏览器 Cookie', storage: 'DSH 凭据库' },
     configGroups: bridgeFields(id, defaults, extras),
     capabilities: capabilityList(supported),
     actions: BRIDGE_ACTIONS,
@@ -175,6 +204,7 @@ export const PROVIDERS = Object.freeze([
     sessionPath: '/api/auth/get-session', generatePath: '', statusPath: '', uploadPath: '',
   }, ['probe', 'balance', 'generate', 'status', 'video']),
   bridgeProvider('hailuo', '海螺 Hailuo', 'hailuoai.video · MiniMax', {
+    authMode: 'cookie', apiBase: 'https://api.minimax.cn', apiModel: 'MiniMax-H3', apiResolution: '2K',
     base: 'https://hailuoai.video', sessionPath: '/v1/api/user/info', balancePath: '/v1/api/billing/credit',
     statsPath: '', generatePath: '/v2/api/multimodal/generate/video', statusPath: '/api/feed/detail?id={id}',
     uploadPath: '/v1/api/files/request_policy',
@@ -187,6 +217,7 @@ export const PROVIDERS = Object.freeze([
     { key: 'deviceId', configKey: 'hailuo_deviceId', label: 'device_id 回退值', type: 'text', placeholder: '优先读取 cookie 的 USER_HARD_WARE_INFO' },
   ]),
   bridgeProvider('vidu', 'Vidu', 'vidu.cn · 生数科技', {
+    authMode: 'cookie', apiBase: 'https://api.vidu.cn', apiModel: 'viduq2', apiResolution: '720p',
     base: 'https://service.vidu.cn', balancePath: '/credit/v1/credits/me', sessionPath: '/iam/v1/users/me',
     statsPath: '', generatePath: '/vidu/v1/tasks', statusPath: '/vidu/v1/tasks/{id}', uploadPath: '/tools/v1/files/uploads',
   }, ['probe', 'balance', 'generate', 'status', 'video']),

@@ -9,6 +9,7 @@
  */
 import { requestJson, assertCookie } from './http.js';
 import { hailuoRequest, hailuoBody } from './hailuo.js';
+import { apiProbe, apiBalance, apiGenerate, apiStatus } from './official.js';
 
 /** Built-in defaults. Override any field through plugin config. */
 export const DEFAULTS = {
@@ -22,6 +23,10 @@ export const DEFAULTS = {
     uploadPath: '',
   },
   hailuo: {
+    authMode: 'cookie',
+    apiBase: 'https://api.minimax.cn',
+    apiModel: 'MiniMax-H3',
+    apiResolution: '2K',
     base: 'https://hailuoai.video',
     sessionPath: '/v1/api/user/info',
     balancePath: '/v1/api/billing/credit',
@@ -38,6 +43,10 @@ export const DEFAULTS = {
     deviceId: '',
   },
   vidu: {
+    authMode: 'cookie',
+    apiBase: 'https://api.vidu.cn',
+    apiModel: 'viduq2',
+    apiResolution: '720p',
     base: 'https://service.vidu.cn',
     balancePath: '/credit/v1/credits/me',
     sessionPath: '/iam/v1/users/me',
@@ -60,6 +69,12 @@ export function settingsFor(platform, config) {
   return out;
 }
 
+/** `api` only for platforms that support it; everything else stays on cookies. */
+export function authModeFor(platform, config) {
+  const settings = settingsFor(platform, config);
+  return settings.authMode === 'api' && platform !== 'dramily' ? 'api' : 'cookie';
+}
+
 function call(platform, settings, config, options) {
   if (platform === 'hailuo') {
     return hailuoRequest({ ...options, base: settings.base, config });
@@ -78,8 +93,9 @@ function call(platform, settings, config, options) {
 
 /** Check a saved cookie by calling the platform's session/balance endpoint. */
 export async function probe(platform, cookie, config) {
-  assertCookie(cookie, platform);
   const settings = settingsFor(platform, config);
+  if (authModeFor(platform, config) === 'api') return apiProbe(platform, cookie);
+  assertCookie(cookie, platform);
   const path = settings.sessionPath || settings.balancePath || settings.statsPath;
   if (!path) {
     return { ok: false, platform, reason: '该平台尚未配置会话/余额探测端点，无法自动验证 cookie。' };
@@ -100,8 +116,9 @@ export async function probe(platform, cookie, config) {
 
 /** Read the credit balance, if the platform exposes one. */
 export async function balance(platform, cookie, config) {
-  assertCookie(cookie, platform);
   const settings = settingsFor(platform, config);
+  if (authModeFor(platform, config) === 'api') return apiBalance(platform);
+  assertCookie(cookie, platform);
   if (!settings.balancePath) throw new Error(`${platform} 未配置余额端点，无法查询余额。`);
   const data = await call(platform, settings, config, { path: settings.balancePath, cookie });
   const credits = data?.credits ?? data?.data?.credits ?? data?.data?.balance ?? data?.balance;
@@ -110,8 +127,9 @@ export async function balance(platform, cookie, config) {
 
 /** Submit a generation task. */
 export async function generate(platform, cookie, config, args) {
-  assertCookie(cookie, platform);
   const settings = settingsFor(platform, config);
+  if (authModeFor(platform, config) === 'api') return apiGenerate(platform, cookie, settings, args);
+  assertCookie(cookie, platform);
   if (!settings.generatePath) {
     throw new Error(
       `${platform} 的私有生成端点尚未确定。请在插件设置页填写 ${platform}_generatePath`
@@ -160,8 +178,9 @@ export async function generate(platform, cookie, config, args) {
 
 /** Poll a task's status. */
 export async function status(platform, cookie, config, taskId) {
-  assertCookie(cookie, platform);
   const settings = settingsFor(platform, config);
+  if (authModeFor(platform, config) === 'api') return apiStatus(platform, cookie, settings, taskId);
+  assertCookie(cookie, platform);
   if (!settings.statusPath) throw new Error(`${platform} 未配置任务状态端点。`);
   const path = settings.statusPath.includes('{id}')
     ? settings.statusPath.replace('{id}', encodeURIComponent(taskId))

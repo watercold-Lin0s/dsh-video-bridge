@@ -127,7 +127,10 @@ window.__ModuleLoader__.load({
         control = h(Check, { label: field.label, checked: value === true, onChange: (checked) => onChange(checked) });
       } else if (field.type === 'select') {
         control = h('label', { className: 'dvb-label' }, field.label,
-          h('select', { className: 'dvb-select', value: String(value ?? ''), onChange: (event) => onChange(Number(event.target.value)) },
+          h('select', { className: 'dvb-select', value: String(value ?? ''), onChange: (event) => {
+            const picked = (field.options ?? []).find((option) => String(option.value) === event.target.value);
+            onChange(picked ? picked.value : event.target.value);
+          } },
             (field.options ?? []).map((option) => h('option', { key: String(option.value), value: String(option.value) }, option.label))));
       } else if (field.type === 'textarea') {
         control = h('label', { className: `dvb-label${field.format === 'json' ? ' dvb-grid-wide' : ''}` }, field.label,
@@ -323,6 +326,36 @@ window.__ModuleLoader__.load({
           h(Notice, action.notice)));
     }
 
+    function ApiKeyCredential({ provider, status, onChanged }) {
+      const [apiKey, setApiKey] = useState('');
+      const action = useAction();
+      const saved = status?.apiKeys?.find((entry) => entry.platform === provider.id);
+      const configured = saved?.configured === true;
+      return h('section', { className: 'dvb-card' },
+        h('div', { className: 'dvb-card-head' },
+          h('div', { className: 'dvb-card-title-row' },
+            h('h3', { className: 'dvb-card-title' }, '登录凭据 · 官方 API Key'),
+            h('span', { className: `dvb-badge${configured ? ' dvb-badge-ok' : ''}` }, configured ? '已配置' : '未配置')),
+          h('p', { className: 'dvb-desc' }, `${provider.auth.apiKey.label} · 保存在${provider.auth.apiKey.storage}；与 Cookie 分开保存。请求使用 ${provider.auth.apiKey.authorization}。`)),
+        h('div', { className: 'dvb-body' },
+          configured && h('p', { className: 'dvb-desc dvb-mono' }, `凭据库：${saved.masked || '已保存'}${saved.label ? ` · ${saved.label}` : ''}`),
+          h('div', { className: 'dvb-desc' }, '保存 API Key 不会自动切换认证方式；请在“全部持久化配置”中把当前认证方式选为“官方 API Key”并保存。'),
+          h(TextField, { label: `${provider.name} 官方 API Key（密码框，提交后不保留）`, type: 'password', value: apiKey, autoComplete: 'off', spellCheck: false, onChange: setApiKey }),
+          h('div', { className: 'dvb-row' },
+            h('button', { className: 'dvb-btn dvb-btn-primary', disabled: action.busy || apiKey.trim() === '', onClick: () => action.run(async () => {
+              const result = await post(`${BASE}/api-key`, { platform: provider.id, apiKey });
+              setApiKey('');
+              await onChanged();
+              return result;
+            }, 'API Key 已写入凭据库；本地检查通过（未发送官方 API 请求，认证方式未切换）') }, action.busy ? '保存中…' : '保存官方 API Key'),
+            configured && h('button', { className: 'dvb-btn dvb-btn-danger', disabled: action.busy, onClick: () => action.run(async () => {
+              const result = await call(`${BASE}/api-key`, { method: 'DELETE', body: JSON.stringify({ platform: provider.id }) });
+              await onChanged();
+              return result;
+            }, '已从凭据库删除官方 API Key') }, '删除官方 API Key')),
+          h(Notice, action.notice)));
+    }
+
     function UpdreamCredential({ status, onChanged }) {
       const [key, setKey] = useState('');
       const [label, setLabel] = useState('');
@@ -415,19 +448,34 @@ window.__ModuleLoader__.load({
     }
 
     function CredentialSection({ provider, status, onChanged }) {
-      if (provider.family === 'bridge') return h(BridgeCredential, { provider, status, onChanged });
+      if (provider.family === 'bridge') {
+        return h('div', { className: 'dvb-stack' },
+          h(BridgeCredential, { provider, status, onChanged }),
+          provider.auth.apiKey && h(ApiKeyCredential, { provider, status, onChanged }));
+      }
       if (provider.id === 'updream') return h(UpdreamCredential, { status, onChanged });
       return h(JimengCredential, { status, onChanged });
     }
 
+    function authModeOf(provider, status) {
+      if (provider.family !== 'bridge' || !provider.auth.apiKey) return 'cookie';
+      return status?.config?.[provider.id]?.[`${provider.id}_authMode`] === 'api' ? 'api' : 'cookie';
+    }
+
     function connectionOf(provider, status) {
       if (!status) return false;
-      if (provider.family === 'bridge') return status.cookies?.some((entry) => entry.platform === provider.id && entry.configured === true) === true;
+      if (provider.family === 'bridge') {
+        if (authModeOf(provider, status) === 'api') {
+          return status.apiKeys?.some((entry) => entry.platform === provider.id && entry.configured === true) === true;
+        }
+        return status.cookies?.some((entry) => entry.platform === provider.id && entry.configured === true) === true;
+      }
       return status.connected === true;
     }
 
     function ProviderPanel({ provider, status, error, onChanged }) {
       const connected = connectionOf(provider, status);
+      const mode = authModeOf(provider, status);
       return h('div', { className: 'dvb-stack' },
         error && h(Notice, { tone: 'err' }, error),
         h('section', { className: 'dvb-card' },
@@ -435,11 +483,14 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dvb-card-title-row' },
               h('h3', { className: 'dvb-card-title' }, `${provider.name} · 供应商概览`),
               h('span', { className: `dvb-badge${connected ? ' dvb-badge-ok' : ''}` }, connected ? '已连接' : (status ? '未连接' : '读取中')),
+              provider.family === 'bridge' && h('span', { className: 'dvb-badge' }, mode === 'api' ? '当前模式：官方 API Key' : '当前模式：浏览器 Cookie'),
               h('span', { className: 'dvb-badge' }, provider.family === 'bridge' ? 'HTTP 桥接' : '原生适配器')),
             h('p', { className: 'dvb-desc' }, provider.tagline)),
           h('div', { className: 'dvb-body' },
             h('p', { className: 'dvb-desc' }, `凭据类型：${provider.auth.label} · 存储：${provider.auth.storage}。`),
-            provider.family === 'bridge' && h('p', { className: 'dvb-desc' }, '桥接适配器通过 HTTP 直连平台私有端点；可配置端点、请求模板与海螺签名参数，当前没有独立上传调用。'),
+            provider.family === 'bridge' && h('p', { className: 'dvb-desc' }, mode === 'api'
+              ? '当前使用官方 API Key：视频提交与任务查询走开放平台接口，可能扣官方平台账户额度；官方 API 模式暂不提供余额查询。'
+              : '当前使用浏览器 Cookie：视频提交、任务查询与余额通过 HTTP 直连平台网页端点；可配置端点、请求模板与海螺签名参数，当前没有独立上传调用。'),
             provider.id === 'updream' && h('p', { className: 'dvb-desc' }, '账号操作、模型生成、项目/画布/素材/任务工具通过 updream CLI 执行；删除项目和真实生成会消耗 Updream 积分。'),
             provider.id === 'jimeng' && h('p', { className: 'dvb-desc' }, '使用桌面登录态或手动 Cookie 调用即梦接口；真实生成是否允许消耗积分由 jimeng_allowSpend 控制，默认关闭。'),
             !status && h('p', { className: 'dvb-desc' }, '正在读取状态…'))),
@@ -516,7 +567,7 @@ window.__ModuleLoader__.load({
           return () => { try { dispose(); } catch { /* already gone */ } };
         });
       },
-      __internals: { App, ProviderPanel, ConfigSection, CredentialSection, CapabilitySection, ToolsSection, buildDraft, serializeDraft, statusPath },
+      __internals: { App, ProviderPanel, ConfigSection, CredentialSection, CapabilitySection, ToolsSection, buildDraft, serializeDraft, statusPath, authModeOf },
     };
   },
 });

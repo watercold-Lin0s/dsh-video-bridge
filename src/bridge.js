@@ -6,8 +6,12 @@
  * platforms' private endpoints.
  */
 
-import { PLATFORMS, readCookie, saveCookie, deleteCookie, listCookies, maskCookie } from './credentials.js';
-import { probe, balance, DEFAULTS } from './adapters.js';
+import {
+  PLATFORMS, API_PLATFORMS, readCookie, saveCookie, deleteCookie, listCookies,
+  readApiKey, saveApiKey, deleteApiKey, listApiKeys,
+} from './credentials.js';
+import { probe, balance, DEFAULTS, authModeFor } from './adapters.js';
+import { apiProbe } from './official.js';
 import { registerTools } from './tools.js';
 import { PROVIDERS, fieldsOf, providerById } from './catalog.js';
 
@@ -101,6 +105,7 @@ export function mountBridge(ctx, config) {
     route(`${ROUTE_BASE}/status`, 'GET', async () => ({
       config: publicConfig(cfg),
       cookies: await listCookies(ctx.credentials),
+      apiKeys: await listApiKeys(ctx.credentials),
       lastError,
     }));
 
@@ -113,7 +118,9 @@ export function mountBridge(ctx, config) {
       const platform = String(body.platform ?? '');
       if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
       const saved = await saveCookie(ctx.credentials, platform, body.cookie, body.label ?? '');
-      const result = await probe(platform, body.cookie, cfg);
+      // Saving a cookie does not change authMode; probe the cookie itself with
+      // that platform temporarily treated as cookie mode.
+      const result = await probe(platform, body.cookie, { ...cfg, [`${platform}_authMode`]: 'cookie' });
       return { ...saved, probe: result };
     });
 
@@ -125,22 +132,49 @@ export function mountBridge(ctx, config) {
       return { platform, deleted: true };
     });
 
+    route(`${ROUTE_BASE}/api-key`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const platform = String(body.platform ?? '');
+      if (!API_PLATFORMS.includes(platform)) throw new Error(`${platform} 不支持官方 API Key`);
+      const saved = await saveApiKey(ctx.credentials, platform, body.apiKey);
+      // Never auto-switch: the user explicitly chooses cookie or API mode.
+      return { ...saved, probe: apiProbe(platform, body.apiKey) };
+    });
+
+    route(`${ROUTE_BASE}/api-key`, 'DELETE', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const platform = String(body.platform ?? '');
+      if (!API_PLATFORMS.includes(platform)) throw new Error(`${platform} 不支持官方 API Key`);
+      await deleteApiKey(ctx.credentials, platform);
+      return { platform, deleted: true };
+    });
+
+    const activeCredential = async (platform) => {
+      const mode = authModeFor(platform, cfg);
+      if (mode === 'api') {
+        const entry = await readApiKey(ctx.credentials, platform);
+        if (entry === undefined) throw new Error(`${platform} 当前为官方 API 模式，但尚未配置 API Key`);
+        return { mode, credential: entry.apiKey };
+      }
+      const entry = await readCookie(ctx.credentials, platform);
+      if (entry === undefined) throw new Error(`${platform} 尚未配置 cookie`);
+      return { mode, credential: entry.cookie };
+    };
+
     route(`${ROUTE_BASE}/probe`, 'POST', async (req) => {
       const body = JSON.parse(await readBody(req) || '{}');
       const platform = String(body.platform ?? '');
       if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      const entry = await readCookie(ctx.credentials, platform);
-      if (entry === undefined) throw new Error(`${platform} 尚未配置 cookie`);
-      return probe(platform, entry.cookie, cfg);
+      const { credential } = await activeCredential(platform);
+      return probe(platform, credential, cfg);
     });
 
     route(`${ROUTE_BASE}/balance`, 'POST', async (req) => {
       const body = JSON.parse(await readBody(req) || '{}');
       const platform = String(body.platform ?? '');
       if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
-      const entry = await readCookie(ctx.credentials, platform);
-      if (entry === undefined) throw new Error(`${platform} 尚未配置 cookie`);
-      return balance(platform, entry.cookie, cfg);
+      const { credential } = await activeCredential(platform);
+      return balance(platform, credential, cfg);
     });
 
     route(`${ROUTE_BASE}/config`, 'POST', async (req) => {

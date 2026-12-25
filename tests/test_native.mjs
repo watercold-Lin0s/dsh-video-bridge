@@ -171,7 +171,7 @@ const jimengFields = fieldsOf(providerById('jimeng'));
 check(jimengFields.every((field) => field.configKey === `jimeng_${field.key}`), 'Jimeng catalog maps every canonical key to its persisted prefix');
 check(jimengFields.map((field) => field.key).sort().join(',') === Object.keys(JIMENG_DEFAULTS).sort().join(','), 'Jimeng catalog exposes every native config key');
 check(providerById('updream').tools.length === 13 && providerById('jimeng').tools.length === 4, 'native tool contracts cover every registered model tool');
-const { buildDraft, serializeDraft, statusPath } = browser.__internals;
+const { buildDraft, serializeDraft, statusPath, authModeOf } = browser.__internals;
 for (const [id, expected] of [['dramily', '/plugins/dsh-video-bridge/status'], ['hailuo', '/plugins/dsh-video-bridge/status'], ['vidu', '/plugins/dsh-video-bridge/status'], ['updream', '/plugins/dsh-video-bridge/updream/status'], ['jimeng', '/plugins/dsh-video-bridge/jimeng/status']]) {
   check(statusPath(providerById(id)) === expected, `${id}: browser status request uses its registered host route`);
 }
@@ -193,25 +193,44 @@ check(!clientSource.includes('function UpdreamPanel') && !clientSource.includes(
 check(clientSource.includes("useState('dramily')") && clientSource.includes('catalog.map((item) => h(\'button\''), 'the tab bar is generated from the shared catalog and opens on a vendor');
 check(!clientSource.includes("tab === 'bridge'") && !clientSource.includes('function BridgePanel'), 'there is no combined bridge tab grouping multiple vendors');
 check(!clientSource.includes('dsh-connect-updream') && !clientSource.includes('dsh-jimeng-seedance'), 'browser source has no independent connector module names');
-for (const route of ['/status', '/catalog', '/updream/status', '/updream/verify', '/updream/credits', '/updream/models', '/updream/projects', '/updream/cli/sync', '/jimeng/status', '/jimeng/probe', '/jimeng/balance', '/jimeng/models', '/updream/accounts/activate', '/cookie']) {
+for (const route of ['/status', '/catalog', '/updream/status', '/updream/verify', '/updream/credits', '/updream/models', '/updream/projects', '/updream/cli/sync', '/jimeng/status', '/jimeng/probe', '/jimeng/balance', '/jimeng/models', '/updream/accounts/activate', '/cookie', '/api-key']) {
   check(clientSource.includes(route), `browser calls consolidated route suffix ${route}`);
 }
+check(providerById('hailuo').auth.apiKey && providerById('vidu').auth.apiKey, 'Hailuo and Vidu advertise official API Key credentials');
+check(!providerById('dramily').auth.apiKey && providerById('dramily').auth.kind === 'cookie', 'Dramily remains cookie-only');
+for (const id of ['hailuo', 'vidu']) {
+  const provider = providerById(id);
+  check(provider.auth.kind === 'cookie+api' && provider.auth.modes.map((mode) => mode.id).join(',') === 'cookie,api', `${id}: catalog exposes separate cookie and API modes`);
+  const authField = fieldsOf(provider).find((field) => field.key === 'authMode');
+  check(authField?.type === 'select' && authField.options.map((option) => option.value).join(',') === 'cookie,api' && authField.configKey === `${id}_authMode`, `${id}: authMode is a selectable prefixed config field`);
+  const draft = buildDraft(provider, { config: { [id]: { [`${id}_authMode`]: 'api' } } });
+  check(draft[`${id}_authMode`] === 'api' && serializeDraft(provider, draft)[`${id}_authMode`] === 'api', `${id}: selected API mode survives form round-trip`);
+  check(authModeOf(provider, { config: { [id]: { [`${id}_authMode`]: 'api' } } }) === 'api' && authModeOf(provider, { config: { [id]: { [`${id}_authMode`]: 'cookie' } } }) === 'cookie', `${id}: browser picks status and credential card by mode`);
+}
+check(authModeOf(providerById('dramily'), { config: { dramily: { dramily_authMode: 'api' } } }) === 'cookie', 'Dramily cannot enter API mode through stray config');
 
 // Exercise the real routes with a fake host. No network, CLI, or profile write.
 const smoke = fakeContext({});
 const edits = [];
 smoke.get = (name) => name === 'configEditor' ? { edit: async (_entry, fn) => { edits.push(await fn({})); } } : undefined;
 root.apply(smoke, {});
-async function callRoute(method, path, body) {
-  const route = smoke.routes.find((item) => item.path === `/plugins/dsh-video-bridge${path}`);
-  assert.ok(route, path);
-  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
-  req.method = method;
-  req.socket = { remoteAddress: '127.0.0.1' };
-  let out = '';
-  await route.handler(req, { writeHead() {}, end(value) { out = value; } });
-  return JSON.parse(out);
+async function invokeRoute(target, method, path, body) {
+  const routes = target.routes.filter((item) => item.path === `/plugins/dsh-video-bridge${path}`);
+  assert.ok(routes.length > 0, path);
+  // POST and DELETE share a path. Ask each registered handler; only the
+  // handler for this method gets past the host-side 405 guard.
+  for (const route of routes) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = method;
+    req.socket = { remoteAddress: '127.0.0.1' };
+    let out = '';
+    await route.handler(req, { writeHead() {}, end(value) { out = value; } });
+    const result = JSON.parse(out);
+    if (result.error !== 'method not allowed') return result;
+  }
+  throw new Error(`no matching route: ${method} ${path}`);
 }
+const callRoute = (method, path, body) => invokeRoute(smoke, method, path, body);
 const catalogResult = await callRoute('GET', '/catalog');
 check(catalogResult.ok && catalogResult.data.providers.length === 5, 'host serves the five-provider catalog');
 for (const path of ['/status', '/updream/status', '/jimeng/status']) {
@@ -227,5 +246,130 @@ const savedJimeng = await callRoute('POST', '/jimeng/config', { cookieDbPath: '/
 check(savedJimeng.ok && savedJimeng.data.config.cookieDbPath === '/tmp/c.db' && savedJimeng.data.config.minCreditsToKeep === 12, 'Jimeng config route accepts every exposed field');
 await new Promise((resolve) => setTimeout(resolve, 30));
 check(edits.length === 3 && edits[1].updream_cliPath === '/opt/updream' && edits[2].jimeng_allowSpend === false, 'all three config routes hand prefixed writes to configEditor');
+
+// Official API Key transport and the original Cookie transport are independent.
+const originalFetch = globalThis.fetch;
+let fetchCalls = [];
+let fetchHandler = async (url) => { throw new Error(`unexpected offline fetch: ${url}`); };
+globalThis.fetch = async (url, init = {}) => {
+  fetchCalls.push({ url: String(url), init });
+  return fetchHandler(String(url), init);
+};
+const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) });
+const toolNamed = (target, name) => target.toolList.find((tool) => tool.name === name);
+const HAILUO_KEY = 'sk-hailuo-test-key';
+const VIDU_KEY = 'sk-vidu-test-key';
+const HAILUO_COOKIE = 'session=hailuo-cookie-sentinel-never-send-to-api';
+const VIDU_COOKIE = 'session=vidu-cookie-sentinel-never-send-to-api';
+try {
+  const apiConfig = { hailuo_authMode: 'api', vidu_authMode: 'api' };
+  const apiCtx = fakeContext(apiConfig);
+  root.apply(apiCtx, apiConfig);
+  apiCtx.records.set('dsh-video-bridge/cookie-hailuo', { kind: 'api-key', key: HAILUO_COOKIE, env: {} });
+  apiCtx.records.set('dsh-video-bridge/cookie-vidu', { kind: 'api-key', key: VIDU_COOKIE, env: {} });
+
+  for (const [platform, apiKey, recordKey] of [
+    ['hailuo', HAILUO_KEY, 'dsh-video-bridge/api-key-hailuo'],
+    ['vidu', VIDU_KEY, 'dsh-video-bridge/api-key-vidu'],
+  ]) {
+    const saved = await invokeRoute(apiCtx, 'POST', '/api-key', { platform, apiKey });
+    check(saved.ok && saved.data.probe?.ok === true && saved.data.probe?.mode === 'api', `${platform}: saving API Key performs only the free local check`);
+    check(apiCtx.records.get(recordKey)?.kind === 'api-key' && apiCtx.records.get(recordKey)?.key === apiKey, `${platform}: API Key is stored under its own vault address`);
+    check(fetchCalls.length === 0, `${platform}: saving API Key sends no HTTP request`);
+  }
+  const apiStatus = await invokeRoute(apiCtx, 'GET', '/status');
+  check(apiStatus.ok && apiStatus.data.apiKeys.filter((entry) => entry.configured).length === 2, 'status lists both configured API Keys');
+  check(!JSON.stringify(apiStatus.data).includes(HAILUO_KEY) && !JSON.stringify(apiStatus.data).includes(VIDU_KEY), 'status response never includes a raw API Key');
+  check(apiStatus.data.config.hailuo.hailuo_authMode === 'api' && apiStatus.data.config.vidu.vidu_authMode === 'api', 'status returns the selected authentication mode');
+  check(apiStatus.data.cookies.filter((entry) => ['hailuo', 'vidu'].includes(entry.platform)).every((entry) => entry.configured), 'saving API Keys leaves existing Cookie records intact');
+
+  for (const platform of ['hailuo', 'vidu']) {
+    const probeResult = await invokeRoute(apiCtx, 'POST', '/probe', { platform });
+    check(probeResult.ok && probeResult.data.ok === true && probeResult.data.mode === 'api', `${platform}: active API mode resolves the API Key and checks it locally`);
+    const balanceResult = await invokeRoute(apiCtx, 'POST', '/balance', { platform });
+    check(!balanceResult.ok && balanceResult.error.includes('官方 API 模式未接入余额查询'), `${platform}: API mode clearly reports that no balance endpoint is integrated`);
+  }
+  check(fetchCalls.length === 0, 'API probe and balance refuse to guess a balance endpoint or leak the Cookie');
+
+  fetchHandler = async (url) => {
+    if (url === 'https://api.minimax.cn/v2/video_generation') return reply({ task_id: 'hailuo-task-1' });
+    if (url === 'https://api.minimax.cn/v2/query/video_generation/hailuo-task-1') return reply({ task: { id: 'hailuo-task-1', status: 'succeeded', content: { url: 'https://cdn.example.test/h.mp4' } } });
+    if (url === 'https://api.vidu.cn/ent/v2/img2video') return reply({ task_id: 'vidu-task-1' });
+    if (url === 'https://api.vidu.cn/ent/v2/tasks/vidu-task-1/creations') return reply({ state: 'success', creations: [{ url: 'https://cdn.example.test/v.mp4' }] });
+    throw new Error(`unexpected official API URL: ${url}`);
+  };
+  const generateTool = toolNamed(apiCtx, 'video_bridge_generate');
+  const statusTool = toolNamed(apiCtx, 'video_bridge_status');
+
+  fetchCalls = [];
+  const hailuoGen = await generateTool.execute({
+    platform: 'hailuo', prompt: 'a paper boat on a quiet river', image: 'https://assets.example.test/frame.png',
+    duration: 6, resolution: '1080p', audio: true, ratio: '9:16',
+  });
+  check(hailuoGen.mode === 'api' && hailuoGen.submitted.task_id === 'hailuo-task-1', 'Hailuo generation uses the official API task contract');
+  const hCall = fetchCalls[0];
+  const hBody = JSON.parse(hCall.init.body);
+  check(hCall.url === 'https://api.minimax.cn/v2/video_generation' && hCall.init.method === 'POST', 'Hailuo API uses its configured official endpoint');
+  check(hCall.init.headers.Authorization === `Bearer ${HAILUO_KEY}` && !('Cookie' in hCall.init.headers), 'Hailuo API sends only its API Key, never the stored browser Cookie');
+  check(hCall.init.credentials === 'omit' && hCall.init.redirect === 'error', 'official transport disables ambient credentials and redirect following');
+  check(hBody.model === 'MiniMax-H3' && hBody.duration === 6 && hBody.resolution === '1080p' && hBody.generate_audio === true, 'Hailuo API body carries documented model, duration, resolution and audio fields');
+  check(hBody.content?.[0]?.type === 'text' && hBody.content?.[1]?.type === 'image_url' && hBody.content[1].image_url.url === 'https://assets.example.test/frame.png' && hBody.content[1].role === 'first_frame', 'Hailuo image-to-video body uses documented content roles');
+  check(!('ratio' in hBody), 'Hailuo image-to-video omits ratio so the input image determines it');
+
+  await assert.rejects(() => generateTool.execute({ platform: 'hailuo', prompt: 'x', duration: 3 }), /4–15/, );
+  check(fetchCalls.length === 1, 'invalid Hailuo official duration is rejected before any network request');
+
+  const hailuoStatus = await statusTool.execute({ platform: 'hailuo', task_id: 'hailuo-task-1' });
+  check(hailuoStatus.mode === 'api' && hailuoStatus.data.task.status === 'succeeded', 'Hailuo task polling uses the official query result');
+  const hsCall = fetchCalls[1];
+  check(hsCall.url === 'https://api.minimax.cn/v2/query/video_generation/hailuo-task-1' && hsCall.init.method === 'GET', 'Hailuo status uses the documented query route');
+  check(hsCall.init.headers.Authorization === `Bearer ${HAILUO_KEY}` && !('Cookie' in hsCall.init.headers), 'Hailuo status is authenticated with the API Key only');
+
+  const viduGen = await generateTool.execute({
+    platform: 'vidu', prompt: 'a lantern drifting through mist', image: 'https://assets.example.test/vframe.png',
+    duration: 8, resolution: '1080p', audio: false, ratio: '9:16',
+  });
+  check(viduGen.mode === 'api' && viduGen.submitted.task_id === 'vidu-task-1', 'Vidu generation uses the official API task contract');
+  const vCall = fetchCalls[2];
+  const vBody = JSON.parse(vCall.init.body);
+  check(vCall.url === 'https://api.vidu.cn/ent/v2/img2video' && vCall.init.headers.Authorization === `Token ${VIDU_KEY}` && !('Cookie' in vCall.init.headers), 'Vidu API uses its Token header and never sends the stored browser Cookie');
+  check(vCall.init.credentials === 'omit' && vCall.init.redirect === 'error', 'Vidu official transport disables ambient credentials and redirect following');
+  check(vBody.model === 'viduq2' && vBody.prompt === 'a lantern drifting through mist' && vBody.duration === 8 && vBody.resolution === '1080p' && vBody.audio === false, 'Vidu image-to-video body carries documented fields');
+  check(Array.isArray(vBody.images) && vBody.images[0] === 'https://assets.example.test/vframe.png' && !('aspect_ratio' in vBody), 'Vidu image-to-video uses images[] and omits aspect_ratio');
+
+  const viduStatus = await statusTool.execute({ platform: 'vidu', task_id: 'vidu-task-1' });
+  check(viduStatus.mode === 'api' && viduStatus.data.state === 'success', 'Vidu task polling uses the official creations result');
+  const vsCall = fetchCalls[3];
+  check(vsCall.url === 'https://api.vidu.cn/ent/v2/tasks/vidu-task-1/creations' && vsCall.init.headers.Authorization === `Token ${VIDU_KEY}` && !('Cookie' in vsCall.init.headers), 'Vidu status uses its official route with the API Key only');
+
+  const deleted = await invokeRoute(apiCtx, 'DELETE', '/api-key', { platform: 'hailuo' });
+  check(deleted.ok && deleted.data.deleted === true, 'API Key can be deleted independently');
+  check(!apiCtx.records.has('dsh-video-bridge/api-key-hailuo') && apiCtx.records.has('dsh-video-bridge/cookie-hailuo'), 'deleting an API Key does not delete the Cookie credential');
+  const missingKey = await invokeRoute(apiCtx, 'POST', '/probe', { platform: 'hailuo' });
+  check(!missingKey.ok && missingKey.error.includes('尚未配置 API Key'), 'API mode does not silently fall back to a stored Cookie');
+
+  // Cookie mode still uses the original website endpoints unchanged.
+  fetchCalls = [];
+  fetchHandler = async (url) => {
+    if (url === 'https://service.vidu.cn/iam/v1/users/me') return reply({ email: 'cookie@example.test' });
+    if (url === 'https://service.vidu.cn/credit/v1/credits/me') return reply({ credits: 7 });
+    if (url === 'https://service.vidu.cn/vidu/v1/tasks') return reply({ id: 'cookie-task-1' });
+    throw new Error(`unexpected cookie URL: ${url}`);
+  };
+  const cookieCtx = fakeContext({ vidu_authMode: 'cookie' });
+  root.apply(cookieCtx, { vidu_authMode: 'cookie' });
+  cookieCtx.records.set('dsh-video-bridge/cookie-vidu', { kind: 'api-key', key: VIDU_COOKIE, env: {} });
+  const cookieProbe = await invokeRoute(cookieCtx, 'POST', '/probe', { platform: 'vidu' });
+  check(cookieProbe.ok && cookieProbe.data.ok && cookieProbe.data.detail.includes('cookie@example.test'), 'Cookie mode still probes the original website session');
+  const cookieBalance = await invokeRoute(cookieCtx, 'POST', '/balance', { platform: 'vidu' });
+  check(cookieBalance.ok && cookieBalance.data.credits === 7, 'Cookie mode still reads website credits');
+  const cookieGen = await toolNamed(cookieCtx, 'video_bridge_generate').execute({
+    platform: 'vidu', prompt: 'cookie mode still works', duration: 5, ratio: '16:9',
+  });
+  check(cookieGen.platform === 'vidu' && cookieGen.submitted.id === 'cookie-task-1', 'Cookie mode still submits through the original bridge path');
+  check(fetchCalls.length === 3 && fetchCalls.every((entry) => entry.init.headers.Cookie === VIDU_COOKIE && entry.init.headers.Authorization === undefined && entry.init.credentials === 'include' && entry.init.redirect === 'follow'), 'Cookie transport keeps sending only the Cookie to the website base URL');
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 console.log(`\nPASS — ${passed} checks`);

@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-video-bridge",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Native video bridge for Dramily, Hailuo, Vidu, Updream and Jimeng under one DSH plugin",

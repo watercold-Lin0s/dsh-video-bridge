@@ -14,6 +14,9 @@
 
 export const PLATFORMS = ['dramily', 'hailuo', 'vidu'];
 
+/** Platforms with an official API Key mode in addition to browser cookies. */
+export const API_PLATFORMS = ['hailuo', 'vidu'];
+
 export const CREDENTIAL_SCOPE = 'dsh-video-bridge';
 
 /** Optional Jimeng Cookie header kept in the same vault as the bridge cookies. */
@@ -21,6 +24,10 @@ export const JIMENG_COOKIE_KEY = `${CREDENTIAL_SCOPE}/cookie-jimeng`;
 
 export function cookieKey(platform) {
   return `${CREDENTIAL_SCOPE}/cookie-${platform}`;
+}
+
+export function apiKeyKey(platform) {
+  return `${CREDENTIAL_SCOPE}/api-key-${platform}`;
 }
 
 /** Mask a cookie for display: only the first 8 and last 4 characters survive. */
@@ -77,6 +84,57 @@ export async function saveCookie(credentials, platform, cookie, label = '') {
 export async function deleteCookie(credentials, platform) {
   if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
   await credentials.modifyRecord(cookieKey(platform), async () => undefined);
+}
+
+/** Read one platform's official API Key. */
+export async function readApiKey(credentials, platform) {
+  if (!API_PLATFORMS.includes(platform)) throw new Error(`该平台不支持官方 API Key：${platform}`);
+  const record = await credentials.readRecord(apiKeyKey(platform));
+  if (record === undefined || record.kind !== 'api-key') return undefined;
+  const apiKey = typeof record.key === 'string' ? record.key : '';
+  if (apiKey === '') return undefined;
+  const env = record.env !== null && typeof record.env === 'object' ? record.env : {};
+  return {
+    apiKey,
+    label: typeof env.label === 'string' ? env.label : '',
+    addedAt: typeof env.addedAt === 'string' ? env.addedAt : '',
+  };
+}
+
+/** Save or replace a platform's official API Key in the DSH vault. */
+export async function saveApiKey(credentials, platform, apiKey) {
+  if (!API_PLATFORMS.includes(platform)) throw new Error(`该平台不支持官方 API Key：${platform}`);
+  const text = String(apiKey ?? '').trim();
+  if (text === '') throw new Error('API Key 不能为空');
+  const record = {
+    kind: 'api-key',
+    key: text,
+    env: { label: `${platform} 官方 API`, platform, addedAt: new Date().toISOString() },
+  };
+  await credentials.modifyRecord(apiKeyKey(platform), async () => record);
+  return { platform, masked: maskCookie(text) };
+}
+
+/** Delete a platform's official API Key without touching its cookie. */
+export async function deleteApiKey(credentials, platform) {
+  if (!API_PLATFORMS.includes(platform)) throw new Error(`该平台不支持官方 API Key：${platform}`);
+  await credentials.modifyRecord(apiKeyKey(platform), async () => undefined);
+}
+
+/** Display-safe summaries of official API Keys; the key never leaves the host. */
+export async function listApiKeys(credentials) {
+  const rows = [];
+  for (const platform of API_PLATFORMS) {
+    const entry = await readApiKey(credentials, platform);
+    rows.push({
+      platform,
+      configured: entry !== undefined,
+      masked: entry === undefined ? '' : maskCookie(entry.apiKey),
+      label: entry?.label ?? '',
+      addedAt: entry?.addedAt ?? '',
+    });
+  }
+  return rows;
 }
 
 /** A display-safe summary of all three platforms. */
