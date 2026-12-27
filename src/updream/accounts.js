@@ -8,17 +8,19 @@
  *
  * Layout, all inside the credential vault (never in config, never in a page):
  *
- *   dsh-connect-updream/account-<uuid>   { kind: 'api-key', key: 'sk-…',
+ *   dsh-video-bridge/updream/account-<uuid>   { kind: 'api-key', key: 'sk-…',
  *                                          env: { label, upstreamId, username } }
- *   dsh-connect-updream/active           { kind: 'api-key', key: '<uuid>' }   (alias pointer)
+ *   dsh-video-bridge/updream/active           { kind: 'api-key', key: '<uuid>' }   (alias pointer)
  *
  * The alias pointer holds an id, not a key: reading one record to learn which
  * other record to read is cheaper to reason about than a duplicated key, and
  * deleting an account cannot leave a stale secret behind.
  *
- * Single-key installs from the first version are migrated on first read: the
- * old `dsh-connect-updream/default` record is adopted as one account and
- * removed, so existing users keep working without re-entering anything.
+ * Records written before the merged plugin live under `dsh-connect-updream`
+ * (multi-account `account-<uuid>` rows plus an `active` pointer, and the
+ * even older single-key `default` row). All of them are migrated on first
+ * read and removed from the old scope, so existing users keep their accounts
+ * without re-entering a key.
  *
  * @module dsh-connect-updream/accounts
  */
@@ -27,6 +29,9 @@ import { randomUUID } from 'node:crypto';
 
 /** Credential scope; every record this plugin owns lives under it. */
 export const CREDENTIAL_SCOPE = 'dsh-video-bridge/updream';
+
+/** Scope used by the standalone Updream plugin before the merge. */
+export const LEGACY_CREDENTIAL_SCOPE = 'dsh-connect-updream';
 
 /** The pointer record naming the active account id. */
 const ACTIVE_ID = 'active';
@@ -329,6 +334,7 @@ export class AccountStore {
     if (this.migrated) return;
     this.migrated = true;
     try {
+      await this.migrateLegacyScope();
       const legacy = await this.credentials.readRecord(accountKey(LEGACY_ID));
       const account = accountOf(legacy, LEGACY_ID);
       if (account === undefined) return;
@@ -349,5 +355,61 @@ export class AccountStore {
       // whichever route the page called, not swallowed into silence here.
       this.migrated = false;
     }
+  }
+
+  /**
+   * Adopt every account stored by the standalone plugin. Accounts keep their
+   * id when that id is still free, otherwise they get a fresh one; the old
+   * active pointer is translated through the same id map. A legacy record is
+   * removed only after its key is readable from the new scope.
+   */
+  async migrateLegacyScope() {
+    const prefix = `${LEGACY_CREDENTIAL_SCOPE}/`;
+    const entries = await this.credentials.listRecords();
+    const legacy = entries
+      .map((entry) => String(entry.key ?? entry.address ?? ''))
+      .filter((address) => address.startsWith(prefix));
+    if (legacy.length === 0) return;
+
+    const legacyActive = await this.credentials.readRecord(`${LEGACY_CREDENTIAL_SCOPE}/${ACTIVE_ID}`);
+    const activeId = legacyActive !== undefined && legacyActive.kind === 'api-key'
+      && typeof legacyActive.key === 'string'
+      ? legacyActive.key
+      : '';
+    const idMap = new Map();
+
+    for (const address of legacy) {
+      const legacyId = address.slice(prefix.length);
+      if (legacyId === ACTIVE_ID) continue;
+      if (legacyId !== LEGACY_ID && !isAccountId(legacyId)) continue;
+      const record = await this.credentials.readRecord(address);
+      const account = accountOf(record, legacyId);
+      if (account === undefined) continue;
+
+      let targetId = isAccountId(legacyId) ? legacyId : newAccountId();
+      let existing = accountOf(await this.credentials.readRecord(accountKey(targetId)), targetId);
+      if (existing !== undefined && existing.key !== account.key) {
+        targetId = newAccountId();
+        existing = undefined;
+      }
+      if (existing === undefined) {
+        await this.credentials.modifyRecord(accountKey(targetId), async (current) => (
+          accountOf(current, targetId) !== undefined ? undefined : record
+        ));
+      }
+      if (accountOf(await this.credentials.readRecord(accountKey(targetId)), targetId) === undefined) continue;
+      idMap.set(legacyId, targetId);
+      await this.credentials.deleteRecord(address);
+    }
+
+    if (activeId !== '' && (await this.readPointer()) === '') {
+      const mapped = idMap.get(activeId) ?? (await this.has(activeId) ? activeId : '');
+      if (mapped !== '') {
+        await this.credentials.modifyRecord(accountKey(ACTIVE_ID), async (current) => (
+          current !== undefined ? undefined : { kind: 'api-key', key: mapped }
+        ));
+      }
+    }
+    await this.credentials.deleteRecord(`${LEGACY_CREDENTIAL_SCOPE}/${ACTIVE_ID}`);
   }
 }

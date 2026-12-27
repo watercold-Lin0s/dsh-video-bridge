@@ -113,8 +113,8 @@ function pickModel(requested, enabled, catalog, kind, preferred = []) {
  * but passing it explicitly keeps a tool call independent of a stale CLI config
  * if the user logged in elsewhere in the meantime.
  */
-function keyOf(settings) {
-  return typeof settings.apiKey === 'function' ? settings.apiKey() : '';
+async function keyOf(settings) {
+  return typeof settings.apiKey === 'function' ? await settings.apiKey() : '';
 }
 
 /**
@@ -132,7 +132,7 @@ function keyOf(settings) {
 async function runGeneration(settings, options) {
   const { signal } = options;
   const cfg = settings.config;
-  const key = keyOf(settings);
+  const key = await keyOf(settings);
   const submitted = await cli.generate(cfg, key, options.project, options.kind, {
     prompt: options.prompt,
     model: options.model,
@@ -188,7 +188,7 @@ async function resolveImages(settings, entries, signal, agent, projectId = proje
     // the resolved path is passed, never the bytes. This keeps multipart upload
     // and face-precheck in the one maintained implementation.
     const path = await settings.resolveMediaPath(value, agent);
-    const uploaded = await cli.upload(settings.config, keyOf(settings), projectId, path, 'image', signal);
+    const uploaded = await cli.upload(settings.config, await keyOf(settings), projectId, path, 'image', signal);
     urls.push(String(uploaded?.url ?? uploaded?.asset?.url ?? ''));
   }
   return urls;
@@ -202,7 +202,19 @@ async function resolveImages(settings, entries, signal, agent, projectId = proje
  */
 export function registerTools(ctx, settings) {
   const disposers = [];
-  const add = (definition) => { disposers.push(ctx.tools.register(definition)); };
+  const add = (definition) => {
+    const execute = definition.execute;
+    disposers.push(ctx.tools.register({
+      ...definition,
+      execute: async (args, exec) => {
+        // The settings bundle becomes usable once the initial credential read
+        // resolves. Awaiting it here keeps every tool independent of startup
+        // timing, including tools that read `settings.client` directly.
+        await settings.ready;
+        return execute(args, exec);
+      },
+    }));
+  };
 
   if (settings.config?.allowImageTools === true) add(imageTool(settings));
   if (settings.config?.allowVideoTools === true) add(videoTool(settings));
@@ -280,7 +292,7 @@ function imageTool(settings) {
     },
     timeoutMs: 420_000,
     async execute(args, exec) {
-      const listing = await cli.models(settings.config, keyOf(settings), 'image', exec.signal)
+      const listing = await cli.models(settings.config, await keyOf(settings), 'image', exec.signal)
         .catch(() => ({ models: [], user_tier: '' }));
       const catalog = listing.models.map((model) => String(model.value ?? ''));
       const usable = listing.models.filter((model) => usableByTier(model, listing.user_tier)).map((model) => String(model.value ?? ''));
@@ -346,7 +358,7 @@ function videoTool(settings) {
     },
     timeoutMs: HOST_TOOL_CAP_MS - TOOL_TIMEOUT_MARGIN_MS,
     async execute(args, exec) {
-      const listing = await cli.models(settings.config, keyOf(settings), 'video', exec.signal)
+      const listing = await cli.models(settings.config, await keyOf(settings), 'video', exec.signal)
         .catch(() => ({ models: [], user_tier: '' }));
       const catalog = listing.models.map((model) => String(model.value ?? ''));
       const usable = listing.models.filter((model) => usableByTier(model, listing.user_tier)).map((model) => String(model.value ?? ''));
@@ -421,7 +433,7 @@ function textTool(settings) {
     },
     timeoutMs: 300_000,
     async execute(args, exec) {
-      const listing = await cli.models(settings.config, keyOf(settings), 'text', exec.signal)
+      const listing = await cli.models(settings.config, await keyOf(settings), 'text', exec.signal)
         .catch(() => ({ models: [], user_tier: '' }));
       const catalog = listing.models.map((model) => String(model.value ?? ''));
       const usable = listing.models.filter((model) => usableByTier(model, listing.user_tier)).map((model) => String(model.value ?? ''));
@@ -525,7 +537,7 @@ function canvasTools(settings) {
       timeoutMs: 60_000,
       async execute(args, exec) {
         const projectId = projectOf(args, settings);
-        const canvas = await cli.canvas(settings.config, keyOf(settings), projectId, { full: args.full === true, signal: exec.signal });
+        const canvas = await cli.canvas(settings.config, await keyOf(settings), projectId, { full: args.full === true, signal: exec.signal });
         return {
           project_id: projectId,
           node_count: Array.isArray(canvas.nodes) ? canvas.nodes.length : 0,
@@ -579,7 +591,7 @@ function canvasTools(settings) {
       timeoutMs: 60_000,
       async execute(args, exec) {
         const projectId = projectOf(args, settings);
-        const node = await cli.nodeCreate(settings.config, keyOf(settings), projectId, {
+        const node = await cli.nodeCreate(settings.config, await keyOf(settings), projectId, {
           type: args.type, title: args.title, prompt: args.prompt,
           model: args.model, x: args.x, y: args.y,
         }, exec.signal);
@@ -621,7 +633,7 @@ function canvasTools(settings) {
       timeoutMs: 60_000,
       async execute(args, exec) {
         const projectId = projectOf(args, settings);
-        const connection = await cli.connect(settings.config, keyOf(settings), projectId, args.from_node_id, args.to_node_id, exec.signal);
+        const connection = await cli.connect(settings.config, await keyOf(settings), projectId, args.from_node_id, args.to_node_id, exec.signal);
         return {
           connection_id: String(connection?.id ?? connection?.connection_id ?? ''),
           from: String(connection?.from_node_id ?? connection?.from ?? args.from_node_id),
@@ -658,7 +670,7 @@ function canvasTools(settings) {
       timeoutMs: 60_000,
       async execute(args, exec) {
         const projectId = projectOf(args, settings);
-        await cli.nodeDelete(settings.config, keyOf(settings), args.node_id, projectId, exec.signal);
+        await cli.nodeDelete(settings.config, await keyOf(settings), args.node_id, projectId, exec.signal);
         return { deleted: true, node_id: args.node_id };
       },
     },
@@ -721,16 +733,16 @@ function canvasTools(settings) {
         if (args.wait === true) {
           const seconds = Math.max(5, Math.min(500, Number(args.wait_seconds) || 60));
           try {
-            task = await cli.taskWait(settings.config, keyOf(settings), taskId, seconds, exec.signal);
+            task = await cli.taskWait(settings.config, await keyOf(settings), taskId, seconds, exec.signal);
           } catch (cause) {
             // A wait that ran out is not a failed task: report the last known
             // state rather than a bare error, so the model can decide to poll
             // again instead of resubmitting.
             if (cause?.code !== 'TASK_TIMEOUT' && cause?.code !== 'CLI_TIMEOUT') throw cause;
-            task = cause.data ?? await cli.task(settings.config, keyOf(settings), taskId, exec.signal);
+            task = cause.data ?? await cli.task(settings.config, await keyOf(settings), taskId, exec.signal);
           }
         } else {
-          task = await cli.task(settings.config, keyOf(settings), taskId, exec.signal);
+          task = await cli.task(settings.config, await keyOf(settings), taskId, exec.signal);
         }
 
         const status = String(task?.status ?? '');
@@ -793,7 +805,7 @@ function canvasTools(settings) {
       timeoutMs: 60_000,
       async execute(args, exec) {
         const size = Math.max(1, Math.min(100, Number(args.size) || 50));
-        const listing = await cli.projects(settings.config, keyOf(settings), {
+        const listing = await cli.projects(settings.config, await keyOf(settings), {
           size,
           search: typeof args.search === 'string' && args.search.trim() !== '' ? args.search.trim() : undefined,
           signal: exec.signal,
@@ -856,7 +868,7 @@ function canvasTools(settings) {
         if (updated.length === 0) {
           throw new Error('没有要修改的字段：至少传 title、prompt、model、x 或 y 之一');
         }
-        await cli.nodeUpdate(settings.config, keyOf(settings), args.node_id, fields, exec.signal);
+        await cli.nodeUpdate(settings.config, await keyOf(settings), args.node_id, fields, exec.signal);
         return { node_id: args.node_id, updated_fields: updated };
       },
     },
@@ -892,7 +904,7 @@ function canvasTools(settings) {
       async execute(args, exec) {
         const connectionId = String(args.connection_id ?? '').trim();
         if (connectionId === '') throw new Error('connection_id 不能为空');
-        await cli.disconnect(settings.config, keyOf(settings), connectionId, exec.signal);
+        await cli.disconnect(settings.config, await keyOf(settings), connectionId, exec.signal);
         return { disconnected: true, connection_id: connectionId };
       },
     },
@@ -931,7 +943,7 @@ function canvasTools(settings) {
         const kind = typeof args.kind === 'string' ? args.kind : kindOfPath(args.path);
         const projectId = projectOf(args, settings);
         const path = await settings.resolveMediaPath(args.path, exec.agent);
-        const uploaded = await cli.upload(settings.config, keyOf(settings), projectId, path, kind, exec.signal);
+        const uploaded = await cli.upload(settings.config, await keyOf(settings), projectId, path, kind, exec.signal);
         return {
           url: String(uploaded?.url ?? uploaded?.asset?.url ?? ''),
           name: String(uploaded?.name ?? uploaded?.filename ?? path.split(/[\\/]/).pop()),
@@ -1006,7 +1018,7 @@ function projectDeleteTool(settings) {
       // Read first, delete second: the summary is what makes the deletion
       // auditable afterwards, and it also turns a typo'd id into a NOT_FOUND
       // before anything is destroyed.
-      const canvas = await cli.canvas(settings.config, keyOf(settings), projectId, { signal: exec.signal });
+      const canvas = await cli.canvas(settings.config, await keyOf(settings), projectId, { signal: exec.signal });
       const nodes = canvas?.nodes ?? [];
       const nodeTypes = [...new Set(nodes.map((node) => String(node.node_type ?? node.type ?? '')).filter((type) => type !== ''))];
       const hasOutput = nodes.some((node) => firstURLOf(node) !== '');

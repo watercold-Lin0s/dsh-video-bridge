@@ -609,6 +609,8 @@ export function mountUpdream(ctx, rawConfig) {
      * a slow credential read never looks like "no key configured".
      */
     const handle = {
+      /** Resolves once the active account has been read into the bundle. */
+      ready,
       get config() { return config; },
       get client() { return settings.client; },
       get taskTimeoutMs() { return settings.taskTimeoutMs; },

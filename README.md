@@ -7,7 +7,7 @@
 - **Updream**：账号 API Key → `updream_*` 工具。
 - **即梦**：凭据库里的手动 Cookie，或本机桌面客户端登录态 → `jimeng_*` 工具。
 
-所有对外身份都只有 `@local/dsh-video-bridge`：宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧配置别名。旧模块名、旧路由、旧配置键和旧浏览器导出均不读取。
+所有对外身份都只有 `@local/dsh-video-bridge`：宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧浏览器导出。旧模块名和旧路由不再读取；合并前留在本行里的 Updream 裸配置键仍兼容读取，旧账号记录会自动迁移。
 
 设置页按**供应商**划分页签：Dramily、海螺 Hailuo、Vidu、Updream、即梦各自一个页签，但全部由同一份供应商目录（`src/catalog.js`）生成。每个页签都按相同顺序展示：概览、凭据、可用操作、能力矩阵、配置、工具和完整原始状态；不支持的能力统一标为“不支持”，不再有“三家只有一张 Cookie 卡、两家是独立后台”两套界面。
 
@@ -18,7 +18,7 @@
 ## 权限与凭据
 
 - 宿主只声明 `tools`、`credentials`。所有工具和 HTTP 路由由根 `apply` 统一注册。
-- Updream API Key、即梦手动 Cookie、浏览器 Cookie 和官方 API Key 写入 DSH `credentials`。命名空间分别是 `dsh-video-bridge/updream/*`、`dsh-video-bridge/cookie-jimeng`、`dsh-video-bridge/cookie-<platform>` 和 `dsh-video-bridge/api-key-<platform>`；凭据值不进入 profile 或浏览器响应。删除一种凭据不会删除另一种。
+- Updream API Key、即梦手动 Cookie、浏览器 Cookie 和官方 API Key 写入 DSH `credentials`。命名空间分别是 `dsh-video-bridge/updream/*`、`dsh-video-bridge/cookie-jimeng`、`dsh-video-bridge/cookie-<platform>` 和 `dsh-video-bridge/api-key-<platform>`；凭据值不进入 profile 或浏览器响应。删除一种凭据不会删除另一种。合并前存放在 `dsh-connect-updream/*` 的 Updream 账号会在首次读取时自动迁移到新命名空间并移出旧命名空间；id 冲突时生成新 id，不覆盖当前账号。
 - 即梦优先使用凭据库 Cookie；没有时回退读取桌面客户端 SQLite，删除手动 Cookie 也回到桌面登录态。即梦默认 `jimeng_allowSpend=false`，只有显式改为 `true` 才允许提交可能扣积分的请求。
 - Updream 的 API 与 CLI 能力仍在内部模块 `src/updream/` 中；部分 CLI 命令会把 Key 放进子进程参数，这是需要了解的本地暴露面。参见 [DETAIL](docs/DETAIL.md)。
 - 即梦保留上游的下载、轮询和网络行为，配置范围及剩余限制见 [JIMENG](docs/JIMENG.md)。保存 Cookie 或打开自动付费前请先阅读。
@@ -29,6 +29,8 @@
 
 - Updream：`updream_baseURL`、`updream_teamId`、`updream_cliPath`、`updream_taskTimeoutMs`、`updream_allowImageTools` 等。
 - 即梦：`jimeng_cookieDbPath`、`jimeng_downloadDir`、`jimeng_pollTimeoutMs`、`jimeng_allowSpend` 等。
+
+Updream 同时兼容合并前不带前缀的旧键（例如 `allowImageTools`）；两种写法同时存在时以 `updream_` 前缀为准，设置页保存的也始终是前缀键。即梦只读取 `jimeng_` 前缀键，避免共享配置行里的同名字段意外打开付费提交。
 
 每个页签的“配置”区列出该供应商运行时会读取的全部字段，包括桥接的端点、上传策略路径、请求体模板，海螺的客户端签名参数，Updream 的 CLI 路径、工具开关、轮询和模型白名单，以及即梦的数据库路径、下载目录、轮询与积分护栏。字段按组展示，读取真实状态回填；保存通过宿主 `configEditor` 写入 profile 并重载插件。需要重启后才能生效的字段会在保存后由新状态确认，不能把“已提交”当成字段已立即生效。`updream_showCreditsBadge` 可以保存，但当前没有对应徽标界面。
 

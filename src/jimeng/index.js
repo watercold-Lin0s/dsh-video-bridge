@@ -263,7 +263,11 @@ function createStatusTool(config) {
     async execute() {
       let cookieDbPath = ''
       try {
-        cookieDbPath = resolveCookieDb(config)
+        // A saved Cookie is a complete session on its own. Do not require the
+        // desktop database to exist just to report status for that session.
+        const vault = vaultReaders.get(config)
+        const saved = typeof vault === 'function' ? await vault() : ''
+        if (typeof saved !== 'string' || saved === '') cookieDbPath = resolveCookieDb(config)
         const cookie = await readCookie(config)
         const credit = await readCredit(cookie)
         return {
@@ -293,6 +297,9 @@ function createStatusTool(config) {
 /* Image generation                                                    */
 /* ------------------------------------------------------------------ */
 
+/** The web client's per-submit limit; larger counts are rejected, never clamped. */
+const MAX_IMAGE_COUNT = 4
+
 function createImageTool(ctx, config) {
   return {
     name: 'jimeng_image',
@@ -309,7 +316,7 @@ function createImageTool(ctx, config) {
           enum: Object.keys(IMAGE_RATIOS),
           description: '画面比例，可选，默认 1:1。',
         },
-        count: { type: 'integer', description: '生成张数，可选，默认 1。' },
+        count: { type: 'integer', minimum: 1, maximum: MAX_IMAGE_COUNT, description: `生成张数，可选，默认 1，最多 ${MAX_IMAGE_COUNT} 张。` },
         resolution: {
           type: 'string',
           enum: ['1k', '2k', '4k'],
@@ -365,6 +372,9 @@ function createImageTool(ctx, config) {
 
       const ratio = IMAGE_RATIOS[record.ratio] !== undefined ? record.ratio : '1:1'
       const count = Number.isInteger(record.count) && record.count > 0 ? record.count : 1
+      if (count > MAX_IMAGE_COUNT) {
+        throw new Error(`jimeng_image: count 最多 ${MAX_IMAGE_COUNT} 张，本次请求未提交、未消耗积分。`)
+      }
       const resolution = ['1k', '2k', '4k'].includes(record.resolution) ? record.resolution : '1k'
 
       const cookie = await readCookie(config)

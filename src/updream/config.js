@@ -106,14 +106,20 @@ export function normalizeConfig(raw) {
 }
 
 /**
- * Read Updream's canonical keys from the shared dsh-video-bridge row.
- * Unprefixed keys, including those used by other plugins, are ignored.
+ * Read Updream's keys from the shared dsh-video-bridge row.
+ *
+ * The merged plugin writes `updream_*` keys from its settings page. Rows
+ * written before the merge (or edited by hand) carry the same fields without
+ * the prefix; those bare keys remain a fallback so an existing profile keeps
+ * its switches instead of silently resetting to the safe defaults. When both
+ * forms are present the prefixed key wins.
  */
 export function normalizePluginConfig(raw) {
   const source = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const mapped = {};
   for (const field of Object.keys(DEFAULTS)) {
-    const value = source[`updream_${field}`];
+    const prefixed = source[`updream_${field}`];
+    const value = prefixed !== undefined ? prefixed : source[field];
     if (value !== undefined) mapped[field] = value;
   }
   return normalizeConfig(mapped);

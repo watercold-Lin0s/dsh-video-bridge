@@ -11,7 +11,7 @@ import * as jimeng from '../src/jimeng/index.js';
 import { normalizePluginConfig, annotatedModels, taskTimeoutOf } from '../src/updream/config.js';
 import { normalizeJimengConfig, publicJimengConfig, JIMENG_DEFAULTS } from '../src/jimeng/config.js';
 import { readJimengCookie, saveJimengCookie, deleteJimengCookie, JIMENG_COOKIE_KEY } from '../src/credentials.js';
-import { CREDENTIAL_SCOPE } from '../src/updream/accounts.js';
+import { AccountStore, CREDENTIAL_SCOPE, LEGACY_CREDENTIAL_SCOPE } from '../src/updream/accounts.js';
 import { PROVIDERS, PROVIDER_IDS, fieldsOf, providerById } from '../src/catalog.js';
 import { DEFAULTS } from '../src/adapters.js';
 
@@ -33,7 +33,7 @@ function fakeContext(config) {
       if (next === undefined) records.delete(key); else records.set(key, next);
     },
     async deleteRecord(key) { records.delete(key); },
-    async listRecords() { return [...records.entries()].map(([address, value]) => ({ address, ...value })); },
+    async listRecords() { return [...records.entries()].map(([key, value]) => ({ key, kind: value?.kind })); },
   };
   const ctx = {
     config, credentials, records, routes, toolList: tools,
@@ -59,9 +59,13 @@ check(!('apply' in jimeng) && !('name' in jimeng) && !('inject' in jimeng), 'Jim
 check(CREDENTIAL_SCOPE === 'dsh-video-bridge/updream', 'Updream accounts live inside the bridge vault namespace');
 check(JIMENG_COOKIE_KEY === 'dsh-video-bridge/cookie-jimeng', 'Jimeng manual cookie uses the bridge vault namespace');
 
-// Defaults are safe; only native prefixed config is honored.
-const upEmpty = normalizePluginConfig({ allowImageTools: true, baseURL: 'https://legacy.invalid', pollIntervalMs: 1234 });
-check(upEmpty.allowImageTools === false && upEmpty.baseURL === 'https://www.updream.cn/api', 'unprefixed/nested legacy Updream config is ignored');
+// Native prefixed keys win; bare keys from pre-merge rows remain a fallback.
+const upLegacy = normalizePluginConfig({ allowImageTools: true, baseURL: 'https://legacy.example/api', pollIntervalMs: 300000 });
+check(upLegacy.allowImageTools === true && upLegacy.baseURL === 'https://legacy.example/api' && upLegacy.pollIntervalMs === 300000, 'bare Updream config from pre-merge rows is honored');
+const upPrefixedWins = normalizePluginConfig({ allowImageTools: false, updream_allowImageTools: true, pollIntervalMs: 1234, updream_pollIntervalMs: 600000 });
+check(upPrefixedWins.allowImageTools === true && upPrefixedWins.pollIntervalMs === 600000, 'prefixed Updream keys override bare keys');
+const upEmpty = normalizePluginConfig({ unknown: true, pollIntervalMs: 1234 });
+check(upEmpty.allowImageTools === false && upEmpty.baseURL === 'https://www.updream.cn/api' && upEmpty.pollIntervalMs === 300000, 'unknown and invalid Updream values fall back to safe defaults');
 const upNative = normalizePluginConfig({
   updream_allowImageTools: true, updream_allowVideoTools: true, updream_allowTextTool: true,
   updream_allowCanvasTools: true, updream_allowProjectDelete: true, updream_showCreditsBadge: true,
@@ -72,7 +76,7 @@ check(annotatedModels(upNative, 'image').join(',') === 'm1,m2', 'native updream_
 check(upNative.allowImageTools && upNative.allowCanvasTools && upNative.allowProjectDelete, 'native Updream switches are read');
 check(taskTimeoutOf(upNative) === 120000 && taskTimeoutOf({ taskTimeoutMs: 999999999 }) === 300000, 'Updream timeout clamps stay below the host cap');
 const jiEmpty = normalizeJimengConfig({ allowSpend: true, pollTimeoutMs: 900000, jimeng: { allowSpend: true } });
-check(jiEmpty.allowSpend === false && jiEmpty.pollTimeoutMs === JIMENG_DEFAULTS.pollTimeoutMs, 'Jimeng defaults: spending off; legacy/unprefixed keys ignored');
+check(jiEmpty.allowSpend === false && jiEmpty.pollTimeoutMs === JIMENG_DEFAULTS.pollTimeoutMs, 'Jimeng defaults: spending off; unprefixed keys ignored');
 const jiNative = normalizeJimengConfig({
   jimeng_allowSpend: true, jimeng_downloadDir: ' renders ', jimeng_cookieDbPath: ' C:/Cookies ',
   jimeng_pollIntervalMs: 2000, jimeng_pollTimeoutMs: 450000, jimeng_minCreditsToKeep: 10,
@@ -120,6 +124,21 @@ for (const route of ctxOn.routes) {
 check(ctxOn.routes.some((r) => r.path === '/plugins/dsh-video-bridge/status'), 'original bridge status route remains');
 check(ctxOn.routes.some((r) => r.path === '/plugins/dsh-video-bridge/updream/status'), 'Updream routes are namespaced beneath bridge');
 check(ctxOn.routes.some((r) => r.path === '/plugins/dsh-video-bridge/jimeng/status'), 'Jimeng routes are namespaced beneath bridge');
+
+// Accounts from the standalone plugin are adopted, never overwritten.
+const migrationCtx = fakeContext({});
+migrationCtx.records.set(`${LEGACY_CREDENTIAL_SCOPE}/account-a`, { kind: 'api-key', key: 'sk-old-a', env: { label: 'A' } });
+migrationCtx.records.set(`${LEGACY_CREDENTIAL_SCOPE}/account-b`, { kind: 'api-key', key: 'sk-old-b', env: { label: 'B' } });
+migrationCtx.records.set(`${LEGACY_CREDENTIAL_SCOPE}/default`, { kind: 'api-key', key: 'sk-old-default' });
+migrationCtx.records.set(`${LEGACY_CREDENTIAL_SCOPE}/active`, { kind: 'api-key', key: 'account-b' });
+migrationCtx.records.set(`${CREDENTIAL_SCOPE}/account-a`, { kind: 'api-key', key: 'sk-new-a' });
+const migratedStore = new AccountStore(migrationCtx.credentials, async () => ({ id: '', username: '' }));
+const migrated = await migratedStore.list();
+check(migrated.map((account) => account.key).sort().join(',') === ['sk-new-a', 'sk-old-a', 'sk-old-b', 'sk-old-default'].sort().join(','), 'legacy Updream accounts are adopted beside existing ones');
+check(migrationCtx.records.get(`${CREDENTIAL_SCOPE}/account-a`)?.key === 'sk-new-a', 'an id collision never overwrites the current-scope account');
+check(migrationCtx.records.get(`${CREDENTIAL_SCOPE}/account-b`)?.key === 'sk-old-b', 'a free legacy id is preserved');
+check(await migratedStore.activeId() === 'account-b', 'the legacy active pointer follows the migrated account');
+check(![...migrationCtx.records.keys()].some((key) => key.startsWith(`${LEGACY_CREDENTIAL_SCOPE}/`)), 'migrated legacy records are removed');
 
 // Jimeng manual Cookie shares the encrypted vault helpers; no plaintext config.
 let vaultValue;

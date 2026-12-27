@@ -8,7 +8,7 @@
 - 路由统一位于 `/plugins/dsh-video-bridge/`：桥接使用根路径，另两组使用 `/updream/*` 与 `/jimeng/*`。桥接保持原有探测、余额、生成和状态调用方式。
 - 浏览器端是一个模块，只显示一个设置区段「视频与生成」。Dramily、海螺 Hailuo、Vidu、Updream、即梦各占一个页签，但所有页签都由根入口随 `/catalog` 提供的同一份 `src/catalog.js` 生成，没有供应商专用设置组件。每个页签依次展示概览、凭据、操作按钮、能力矩阵、通用配置表单、工具列表和原始状态。没有移植上游的画布编辑器或模型选择弹窗；生成、画布、项目等操作仍通过宿主工具完成，设置页展示工具契约和开关。`showCreditsBadge` 只有持久化开关，没有徽标渲染。
 - 通用配置表单覆盖该供应商运行时的全部配置字段，由目录声明类型（text、url、textarea、checkbox、number、select、list）、范围、分组与选项。桥接与 Updream/Jimeng 的 `/config` 路由仍负责校验和重新组装前缀；浏览器不直接修改 profile。桥接和无原生模块的 Updream/Jimeng 配置保存都会触发插件重载，所以响应里的 `applied: true` 只表示已交给 `configEditor`，刷新后的状态才是生效证据。
-- 配置写入通过 DSH `configEditor`。桥接使用短键；Updream 用 `updream_` 前缀，即梦用 `jimeng_` 前缀。无前缀的 Updream/即梦配置、嵌套配置及旧安装标识不生效。
+- 配置写入通过 DSH `configEditor`。桥接使用短键；Updream 用 `updream_` 前缀，即梦用 `jimeng_` 前缀。Updream 兼容合并前的无前缀旧键，前缀键优先；即梦仍只读取前缀键。嵌套配置及旧安装标识不生效。
 
 ## 凭据与外部动作
 
