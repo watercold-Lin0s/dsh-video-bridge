@@ -1,4 +1,4 @@
-# 视频桥接 `@local/dsh-video-bridge`
+# dsh-video-bridge
 
 一个原生 DSH 插件，把五类生成服务接入同一套工具、设置页和凭据库：
 
@@ -7,7 +7,7 @@
 - **Updream**：账号 API Key → `updream_*` 工具。
 - **即梦**：凭据库里的手动 Cookie，或本机桌面客户端登录态 → `jimeng_*` 工具。
 
-所有对外身份都只有 `@local/dsh-video-bridge`：宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧浏览器导出。旧模块名和旧路由不再读取；合并前留在本行里的 Updream 裸配置键仍兼容读取，旧账号记录会自动迁移。
+插件显示名和 Cordis 名均为 `dsh-video-bridge`，包名是 `@local/dsh-video-bridge`；宿主入口是 `src/index.js`，浏览器入口是唯一一个 `src/client.js` 模块。Updream 和即梦是同一插件内的原生模块，不再有独立的 `dsh-connect-updream`、`dsh-jimeng-seedance` 入口、嵌套 `apply`、拼接客户端或旧浏览器导出。旧模块名和旧路由不再读取；合并前留在本行里的 Updream 裸配置键仍兼容读取，旧账号记录会自动迁移。
 
 设置页按**供应商**划分页签：Dramily、海螺 Hailuo、Vidu、Updream、即梦各自一个页签，但全部由同一份供应商目录（`src/catalog.js`）生成。每个页签都按相同顺序展示：概览、凭据、可用操作、能力矩阵、配置、工具和完整原始状态；不支持的能力统一标为“不支持”，不再有“三家只有一张 Cookie 卡、两家是独立后台”两套界面。
 

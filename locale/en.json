@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Video & generation",
+    "title": "dsh-video-bridge",
     "description": "Native video bridge, Updream and Jimeng integration with one settings surface, one tool registry, and host-managed credentials. No nested plugins.",
     "detail": "docs/DETAIL.md"
   }
