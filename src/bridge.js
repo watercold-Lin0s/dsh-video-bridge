@@ -8,12 +8,14 @@
 
 import {
   PLATFORMS, API_PLATFORMS, readCookie, saveCookie, deleteCookie, listCookies,
-  readApiKey, saveApiKey, deleteApiKey, listApiKeys,
+  readApiKey, saveApiKey, deleteApiKey, listApiKeys, saveJimengCookie,
 } from './credentials.js';
 import { probe, balance, DEFAULTS, authModeFor } from './adapters.js';
 import { apiProbe } from './official.js';
 import { registerTools } from './tools.js';
 import { PROVIDERS, fieldsOf, providerById } from './catalog.js';
+import { createBrowserLoginManager, isLoginPlatform } from './browser-login.js';
+import { readCredit } from './jimeng/lib/jimeng.js';
 
 const ROUTE_BASE = '/plugins/dsh-video-bridge';
 
@@ -56,9 +58,10 @@ function publicConfig(config) {
   return out;
 }
 
-export function mountBridge(ctx, config) {
+export function mountBridge(ctx, config, options = {}) {
   const cfg = config && typeof config === 'object' ? config : {};
   let lastError = '';
+  const browserLogin = options.browserLogin ?? createBrowserLoginManager();
 
   /** Persist bridge settings through the config editor (never the vault). */
   const saveConfigLater = (patch) => {
@@ -81,6 +84,9 @@ export function mountBridge(ctx, config) {
   };
 
   ctx.effect(() => registerTools(ctx, settings));
+  ctx.effect(() => () => {
+    try { void Promise.resolve(browserLogin.closeAll?.()).catch(() => {}); } catch { /* already gone */ }
+  });
 
   ctx.inject(['webServer'], (webCtx) => {
     const disposers = [];
@@ -130,6 +136,51 @@ export function mountBridge(ctx, config) {
       if (!PLATFORMS.includes(platform)) throw new Error(`未知平台：${platform}`);
       await deleteCookie(ctx.credentials, platform);
       return { platform, deleted: true };
+    });
+
+    // Browser-backed login: the host opens a throwaway browser window, reads
+    // only the platform's cookie domains through CDP, validates the session,
+    // and only then replaces the vault entry. The Cookie value itself never
+    // travels back to the settings page or the logs.
+    route(`${ROUTE_BASE}/browser-login/start`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const platform = String(body.platform ?? '');
+      if (!isLoginPlatform(platform)) throw new Error(`未知平台：${platform}`);
+      return browserLogin.start(platform, cfg);
+    });
+
+    route(`${ROUTE_BASE}/browser-login/finish`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const sessionId = String(body.sessionId ?? '');
+      if (sessionId === '') throw new Error('缺少登录会话 ID。');
+      const captured = await browserLogin.capture(sessionId);
+      const platform = captured.platform;
+      try {
+        let verification;
+        let saved;
+        if (platform === 'jimeng') {
+          const credit = await readCredit(captured.cookie);
+          saved = await saveJimengCookie(ctx.credentials, captured.cookie);
+          verification = { credit };
+        } else {
+          const result = await probe(platform, captured.cookie, { ...cfg, [`${platform}_authMode`]: 'cookie' });
+          if (result?.ok !== true) throw new Error(result?.reason ?? '上游会话验证未通过');
+          saved = await saveCookie(ctx.credentials, platform, captured.cookie, body.label ?? '浏览器登录');
+          verification = { probe: result };
+        }
+        await browserLogin.close(sessionId);
+        return { platform, saved: true, ...saved, ...verification };
+      } catch (cause) {
+        // Do not save or expose a session that failed validation. Keep the
+        // window open so the user can finish signing in and try again.
+        throw new Error(`登录验证失败：${String(cause?.message ?? cause)}`);
+      }
+    });
+
+    route(`${ROUTE_BASE}/browser-login/cancel`, 'POST', async (req) => {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const closed = await browserLogin.close(String(body.sessionId ?? ''));
+      return { closed };
     });
 
     route(`${ROUTE_BASE}/api-key`, 'POST', async (req) => {

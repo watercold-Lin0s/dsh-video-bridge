@@ -14,7 +14,7 @@
 
 | 模块 | 凭据位置 | 外部动作 |
 | --- | --- | --- |
-| 桥接 | `dsh-video-bridge/cookie-{platform}`，`api-key` 记录 | 携带 Cookie 请求各平台；高级配置可改变端点和模板 |
+| 桥接 | `dsh-video-bridge/cookie-{platform}`，`api-key` 记录 | 通过独立浏览器登录窗口获取 Cookie，或携带 Cookie 请求各平台；高级配置可改变端点和模板 |
 | Updream | `dsh-video-bridge/updream/*`，独立账号后选活动账号 | Bearer API 或本机 `updream` CLI；CLI 写 `~/.updream/cli.json` |
 | 即梦 | `dsh-video-bridge/cookie-jimeng`；回退桌面 SQLite | 请求即梦网页接口并下载资产 |
 

@@ -4,10 +4,10 @@
 
 ## 凭据来源
 
-1. 在「dsh-video-bridge → 即梦」保存的手动 Cookie，存入 DSH 凭据库 `dsh-video-bridge/cookie-jimeng`。
-2. 未保存手动 Cookie 时，从本机即梦桌面客户端的 Cookie SQLite 数据库读取与 `jianying.com` 相关的登录 Cookie。可用 `jimeng_cookieDbPath` 指定另一个本机数据库位置。
+1. 在「dsh-video-bridge → 即梦」通过浏览器登录窗口获取的 Cookie（或备用手动粘贴的 Cookie），存入 DSH 凭据库 `dsh-video-bridge/cookie-jimeng`。
+2. 未保存凭据库 Cookie 时，从本机即梦桌面客户端的 Cookie SQLite 数据库读取与 `jianying.com` 相关的登录 Cookie。可用 `jimeng_cookieDbPath` 指定另一个本机数据库位置。
 
-删除手动 Cookie 不会删除桌面客户端文件，只回退到桌面登录态。`jimeng_status` 和 `jimeng_models` 是读取工具；`jimeng_image` / `jimeng_video` 默认拒绝可能扣积分的提交，`dryRun: true` 可用于规划。
+删除凭据库 Cookie 不会删除桌面客户端文件，只回退到桌面登录态。`jimeng_status` 和 `jimeng_models` 是读取工具；`jimeng_image` / `jimeng_video` 默认拒绝可能扣积分的提交，`dryRun: true` 可用于规划。
 
 ## 配置（profile 平铺键）
 
@@ -26,4 +26,4 @@ Cookie 不再接受 profile 明文配置；请使用设置页或宿主凭据库�
 
 - 允许付费时提交、轮询都会真实访问即梦网页端非官方接口，可能消耗积分、被限流或导致重新登录。
 - 下载 URL 来自任务结果，宿主直接请求并跟随重定向，没有内网/回环地址或响应真实类型过滤，下载会读入内存。`downloadDir` 不在沙箱内，配置绝对路径或使用 `..` 时不要指向敏感目录。
-- 自动读取数据库、手填 Cookie 和下载的模型产物都应视为敏感数据。此文档不构成安全性或额度保证。
+- 自动读取数据库、浏览器登录/手填 Cookie、临时浏览器配置和下载的模型产物都应视为敏感数据。此文档不构成安全性或额度保证。

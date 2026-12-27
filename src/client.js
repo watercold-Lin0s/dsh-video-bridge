@@ -297,6 +297,39 @@ window.__ModuleLoader__.load({
           h(Notice, action.notice)));
     }
 
+    function BrowserLoginControls({ platform, name, onSaved }) {
+      const [sessionId, setSessionId] = useState('');
+      const [browserName, setBrowserName] = useState('');
+      const action = useAction();
+      // Leaving the credential section closes any login window this page opened.
+      useEffect(() => () => {
+        if (sessionId !== '') void post(`${BASE}/browser-login/cancel`, { sessionId }).catch(() => {});
+      }, [sessionId]);
+      return h('div', { className: 'dvb-details' },
+        h('p', { className: 'dvb-desc' }, `推荐：点击下方按钮打开独立的浏览器登录窗口，在窗口内完成 ${name} 登录后回到这里点“我已完成登录”。插件只读取该平台域名的 Cookie，验证通过后才保存；密码不会经过插件。关闭窗口会删除临时浏览器配置。`),
+        h('div', { className: 'dvb-row' },
+          h('button', { className: 'dvb-btn dvb-btn-primary', disabled: action.busy, onClick: () => action.run(async () => {
+            const result = await post(`${BASE}/browser-login/start`, { platform });
+            setSessionId(String(result.sessionId ?? ''));
+            setBrowserName(String(result.browserName ?? ''));
+            return result;
+          }, (value) => `已打开 ${value?.browserName || '浏览器'} 登录窗口。完成登录后请点击“我已完成登录”。`) }, action.busy ? '处理中…' : (sessionId === '' ? '打开浏览器登录窗口' : '重新打开登录窗口')),
+          sessionId !== '' && h('button', { className: 'dvb-btn dvb-btn-primary', disabled: action.busy, onClick: () => action.run(async () => {
+            const result = await post(`${BASE}/browser-login/finish`, { sessionId, platform });
+            setSessionId('');
+            setBrowserName('');
+            await onSaved();
+            return result;
+          }, '登录已验证，Cookie 已加密保存到 DSH 凭据库。') }, action.busy ? '验证中…' : '我已完成登录'),
+          sessionId !== '' && h('button', { className: 'dvb-btn', disabled: action.busy, onClick: () => action.run(async () => {
+            await post(`${BASE}/browser-login/cancel`, { sessionId });
+            setSessionId('');
+            setBrowserName('');
+          }, '已关闭登录窗口，临时浏览器配置已清理。') }, '取消登录')),
+        sessionId !== '' && h('p', { className: 'dvb-desc' }, `登录窗口${browserName === '' ? '' : `（${browserName}）`}已打开；请在该窗口内完成登录，再点上方“我已完成登录”。`),
+        h(Notice, action.notice));
+    }
+
     function BridgeCredential({ provider, status, onChanged }) {
       const [cookie, setCookie] = useState('');
       const action = useAction();
@@ -310,6 +343,9 @@ window.__ModuleLoader__.load({
           h('p', { className: 'dvb-desc' }, `${provider.auth.label} · 保存在${provider.auth.storage}；保存前不会读取已存值。`)),
         h('div', { className: 'dvb-body' },
           configured && h('p', { className: 'dvb-desc dvb-mono' }, `凭据库：${saved.masked || '已保存'}${saved.label ? ` · ${saved.label}` : ''}`),
+          h(BrowserLoginControls, { platform: provider.id, name: provider.name, onSaved: onChanged }),
+          h('hr', { className: 'dvb-hr' }),
+          h('p', { className: 'dvb-desc' }, '备用：手动粘贴 Cookie（不推荐，除非浏览器登录窗口不可用）。'),
           h('textarea', { className: 'dvb-textarea dvb-textarea-sm', 'aria-label': `${provider.name} Cookie`, placeholder: '粘贴浏览器 Cookie；留空不保存', value: cookie, spellCheck: false, onChange: (event) => setCookie(event.target.value) }),
           h('div', { className: 'dvb-row' },
             h('button', { className: 'dvb-btn dvb-btn-primary', disabled: action.busy || cookie.trim() === '', onClick: () => action.run(async () => {
@@ -431,6 +467,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dvb-body' },
           status?.error && h(Notice, { tone: 'err' }, status.error),
           h('p', { className: 'dvb-desc' }, fromVault ? '当前使用 DSH 凭据库中的手动 Cookie；删除后恢复读取桌面端数据库。' : '当前读取桌面端 Cookies 数据库；可在下方粘贴网页 Cookie 保存到 DSH 凭据库，凭据库优先。'),
+          h(BrowserLoginControls, { platform: 'jimeng', name: '即梦', onSaved: onChanged }),
+          h('hr', { className: 'dvb-hr' }),
+          h('p', { className: 'dvb-desc' }, '备用：手动粘贴即梦网页 Cookie。'),
           h('textarea', { className: 'dvb-textarea dvb-textarea-sm', 'aria-label': '即梦 Cookie', placeholder: '可选：粘贴即梦网页登录 Cookie；保存前不会读取已存值', value: cookie, spellCheck: false, onChange: (event) => setCookie(event.target.value) }),
           h('div', { className: 'dvb-row' },
             h('button', { className: 'dvb-btn dvb-btn-primary', disabled: action.busy || cookie.trim() === '', onClick: () => action.run(async () => {

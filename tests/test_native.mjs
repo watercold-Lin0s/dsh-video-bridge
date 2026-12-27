@@ -14,6 +14,10 @@ import { readJimengCookie, saveJimengCookie, deleteJimengCookie, JIMENG_COOKIE_K
 import { AccountStore, CREDENTIAL_SCOPE, LEGACY_CREDENTIAL_SCOPE } from '../src/updream/accounts.js';
 import { PROVIDERS, PROVIDER_IDS, fieldsOf, providerById } from '../src/catalog.js';
 import { DEFAULTS } from '../src/adapters.js';
+import { mountBridge } from '../src/bridge.js';
+import {
+  LOGIN_TARGETS, cookieHeaderFrom, findChromiumBrowser, isLoginPlatform, loginTargetFor,
+} from '../src/browser-login.js';
 
 let passed = 0;
 function check(condition, label) {
@@ -84,6 +88,24 @@ const jiNative = normalizeJimengConfig({
 check(jiNative.allowSpend === true && jiNative.downloadDir === 'renders' && jiNative.cookieDbPath === 'C:/Cookies', 'native jimeng_* values normalize');
 check(publicJimengConfig(jiNative).minCreditsToKeep === 10 && !('cookieHeader' in jiNative), 'Jimeng public config has no Cookie secret/config field');
 check(normalizeJimengConfig({ jimeng_pollTimeoutMs: 900000 }).pollTimeoutMs === 420000, 'Jimeng poll timeout stays inside the native host budget');
+
+// Browser-login cookie filtering and login targets.
+const filteredCookie = cookieHeaderFrom([
+  { name: 'session', value: 'root', domain: '.dramily.com', path: '/', expires: -1 },
+  { name: 'session', value: 'nested', domain: 'app.dramily.com', path: '/studio', expires: -1 },
+  { name: 'expired', value: 'old', domain: 'dramily.com', path: '/', expires: 1 },
+  { name: 'evil', value: 'leak', domain: 'evil.test', path: '/', expires: -1 },
+  { name: 'empty', value: '', domain: 'dramily.com', path: '/', expires: -1 },
+], ['dramily.com']);
+check(filteredCookie === 'session=nested; session=root', 'browser cookies keep only allowed domains, drop expired/empty values and order deeper paths first');
+check(cookieHeaderFrom([{ name: 'x', value: '1', domain: 'notdramily.com', path: '/', expires: -1 }], ['dramily.com']) === '', 'browser cookie domain matching does not accept suffix lookalikes');
+check(['dramily', 'hailuo', 'vidu', 'jimeng'].every(isLoginPlatform) && !isLoginPlatform('updream'), 'browser login targets exactly the four cookie platforms');
+check(LOGIN_TARGETS.jimeng.loginUrl.startsWith('https://jimeng.jianying.com/') && LOGIN_TARGETS.hailuo.domains.includes('hailuoai.video'), 'browser login has built-in site login pages and cookie domains');
+const customTarget = loginTargetFor('vidu', { vidu_base: 'https://test.vidu.cn/path' });
+check(customTarget.loginUrl === 'https://test.vidu.cn/' && customTarget.domains.includes('test.vidu.cn') && customTarget.domains.includes('vidu.cn'), 'browser login follows a configured bridge base and keeps the vendor domain');
+const browserOverride = findChromiumBrowser({ DSH_VIDEO_BRIDGE_BROWSER: process.execPath }, process.platform);
+check(browserOverride?.path === process.execPath, 'browser override resolves an explicit executable path');
+assert.throws(() => findChromiumBrowser({ DSH_VIDEO_BRIDGE_BROWSER: 'Z:/missing/browser.exe' }, 'win32'), /不可用/);
 
 // Tool registration: existing bridge + both former plugins, gated by prefixed flags.
 const ctxOff = fakeContext({});
@@ -392,6 +414,72 @@ try {
   });
   check(cookieGen.platform === 'vidu' && cookieGen.submitted.id === 'cookie-task-1', 'Cookie mode still submits through the original bridge path');
   check(fetchCalls.length === 3 && fetchCalls.every((entry) => entry.init.headers.Cookie === VIDU_COOKIE && entry.init.headers.Authorization === undefined && entry.init.credentials === 'include' && entry.init.redirect === 'follow'), 'Cookie transport keeps sending only the Cookie to the website base URL');
+
+  // Browser-backed login routes, with a fake login manager and offline probe.
+  const loginCalls = [];
+  const loginCookies = new Map();
+  const fakeLogin = {
+    async start(platform, config) {
+      loginCalls.push({ op: 'start', platform, config });
+      loginCookies.set(platform, `session=browser-cookie-${platform}-0123456789; ab=cd`);
+      return { sessionId: `session-${platform}`, platform, browserName: 'Fake Chromium', loginUrl: 'https://example.test/', status: 'waiting' };
+    },
+    async capture(sessionId) {
+      const platform = String(sessionId).replace(/^session-/, '');
+      loginCalls.push({ op: 'capture', sessionId });
+      const cookie = loginCookies.get(platform);
+      if (typeof cookie !== 'string') throw new Error('missing fake login session');
+      return { platform, cookie, cookieCount: cookie.split('; ').length };
+    },
+    async close(sessionId) { loginCalls.push({ op: 'close', sessionId }); return true; },
+    async closeAll() { loginCalls.push({ op: 'closeAll' }); },
+  };
+  const loginCtx = fakeContext({});
+  mountBridge(loginCtx, {}, { browserLogin: fakeLogin });
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://service.vidu.cn/iam/v1/users/me') {
+      if (String(init.headers?.Cookie ?? '').includes('browser-cookie-vidu')) return reply({ email: 'browser@example.test' });
+      return { ok: false, status: 401, text: async () => 'unauthorized' };
+    }
+    if (url.startsWith('https://jimeng.jianying.com/commerce/v1/benefits/user_credit')) {
+      if (!String(init.headers?.Cookie ?? '').includes('browser-cookie-jimeng')) {
+        return reply({ ret: '1001', errmsg: 'not signed in' });
+      }
+      return reply({ data: { credit: { vip_credit: 5, gift_credit: 2, purchase_credit: 1 } } });
+    }
+    throw new Error(`unexpected browser login URL: ${url}`);
+  };
+
+  const startLogin = await invokeRoute(loginCtx, 'POST', '/browser-login/start', { platform: 'vidu' });
+  check(startLogin.ok && startLogin.data.sessionId === 'session-vidu' && !('cookie' in startLogin.data), 'browser login start opens a session without returning a Cookie');
+  check(loginCalls[0]?.op === 'start' && loginCalls[0]?.platform === 'vidu', 'browser login start reaches the host login manager');
+  const finishLogin = await invokeRoute(loginCtx, 'POST', '/browser-login/finish', { sessionId: 'session-vidu' });
+  check(finishLogin.ok && finishLogin.data.saved === true && finishLogin.data.probe?.ok === true, 'browser login finish validates the captured Cookie and writes the vault');
+  check(loginCtx.records.get('dsh-video-bridge/cookie-vidu')?.key === 'session=browser-cookie-vidu-0123456789; ab=cd', 'browser login stores the validated Cookie in the vault');
+  check(!JSON.stringify(startLogin).includes('browser-cookie-vidu') && !JSON.stringify(finishLogin).includes('browser-cookie-vidu'), 'browser login responses never expose the raw Cookie');
+  check(loginCalls.some((call) => call.op === 'close' && call.sessionId === 'session-vidu'), 'browser login closes the session after saving');
+
+  const previousCookie = loginCtx.records.get('dsh-video-bridge/cookie-vidu')?.key;
+  const closeCountBefore = loginCalls.filter((call) => call.op === 'close').length;
+  await invokeRoute(loginCtx, 'POST', '/browser-login/start', { platform: 'vidu' });
+  loginCookies.set('vidu', 'session=invalid-cookie-0123456789; ab=cd');
+  const finishBad = await invokeRoute(loginCtx, 'POST', '/browser-login/finish', { sessionId: 'session-vidu' });
+  check(!finishBad.ok && finishBad.error.includes('登录验证失败'), 'browser login rejects an upstream-invalid Cookie');
+  check(loginCtx.records.get('dsh-video-bridge/cookie-vidu')?.key === previousCookie, 'failed browser login does not overwrite the existing vault Cookie');
+  check(loginCalls.filter((call) => call.op === 'close').length === closeCountBefore, 'failed browser login keeps the window open for another attempt');
+  check(!JSON.stringify(finishBad).includes('invalid-cookie-0123456789'), 'failed browser login does not echo the Cookie in the error');
+  const cancelLogin = await invokeRoute(loginCtx, 'POST', '/browser-login/cancel', { sessionId: 'session-vidu' });
+  check(cancelLogin.ok && cancelLogin.data.closed === true, 'browser login cancel closes the login session');
+
+  const startJimeng = await invokeRoute(loginCtx, 'POST', '/browser-login/start', { platform: 'jimeng' });
+  check(startJimeng.ok && startJimeng.data.platform === 'jimeng', 'browser login supports Jimeng');
+  const finishJimeng = await invokeRoute(loginCtx, 'POST', '/browser-login/finish', { sessionId: 'session-jimeng' });
+  check(finishJimeng.ok && finishJimeng.data.saved === true && finishJimeng.data.credit?.total === 8, 'Jimeng browser login validates credits before saving');
+  check(loginCtx.records.get('dsh-video-bridge/cookie-jimeng')?.key === 'session=browser-cookie-jimeng-0123456789; ab=cd', 'Jimeng browser login stores its Cookie in the shared vault namespace');
+  check(!JSON.stringify(finishJimeng).includes('browser-cookie-jimeng'), 'Jimeng browser login response never exposes the raw Cookie');
+
+  check(!(await invokeRoute(loginCtx, 'POST', '/browser-login/start', { platform: 'unknown' })).ok, 'browser login rejects an unknown platform');
+  check(!(await invokeRoute(loginCtx, 'POST', '/browser-login/finish', { sessionId: 'missing' })).ok, 'browser login rejects an unknown session');
 } finally {
   globalThis.fetch = originalFetch;
 }
