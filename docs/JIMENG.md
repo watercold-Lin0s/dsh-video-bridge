@@ -4,7 +4,7 @@
 
 ## 凭据来源
 
-1. 在「dsh-video-bridge → 即梦」通过浏览器登录窗口获取的 Cookie（或备用手动粘贴的 Cookie），存入 DSH 凭据库 `dsh-video-bridge/cookie-jimeng`。
+1. 在「视频生成 → 即梦」通过浏览器登录窗口获取的 Cookie（或备用手动粘贴的 Cookie），存入 DSH 凭据库 `dsh-video-bridge/cookie-jimeng`。
 2. 未保存凭据库 Cookie 时，从本机即梦桌面客户端的 Cookie SQLite 数据库读取与 `jianying.com` 相关的登录 Cookie。可用 `jimeng_cookieDbPath` 指定另一个本机数据库位置。
 
 删除凭据库 Cookie 不会删除桌面客户端文件，只回退到桌面登录态。`jimeng_status` 和 `jimeng_models` 是读取工具；`jimeng_image` / `jimeng_video` 默认拒绝可能扣积分的提交，`dryRun: true` 可用于规划。

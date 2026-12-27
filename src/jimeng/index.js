@@ -56,7 +56,7 @@ function resolveCookieDb(config) {
   if (dbPath === undefined) {
     throw new Error(
       '没有找到即梦桌面端的 Cookies 数据库。请确认已安装并登录「即梦 AI」客户端，'
-      + '或在 DSH 设置 → dsh-video-bridge → 即梦中保存 Cookie，或配置 jimeng_cookieDbPath。',
+      + '或在 DSH 设置 → 视频生成 → 即梦中通过浏览器登录获取 Cookie，或配置 jimeng_cookieDbPath。',
     )
   }
   return dbPath

@@ -194,12 +194,14 @@ const browser = loaded[0].factory((name) => { if (name === 'react') return fakeR
 check(browser.name === 'dsh-video-bridge' && browser.inject.length === 1 && browser.inject[0] === 'slots', 'browser module is a plain slots client for dsh-video-bridge');
 browser.apply({ slots: fakeSlots });
 check(registered?.meta?.name === 'settings.section' && registered.meta.id === 'dsh-video-bridge', 'one native settings section is registered');
-check(registered?.meta?.label?.() === 'dsh-video-bridge', 'settings section label uses the plugin name');
+check(registered?.meta?.label?.() === '视频生成', 'settings section label uses the display name');
 check(typeof registered.component === 'function', 'settings section renders the unified App');
 for (const locale of ['zh', 'en']) {
   const metadata = JSON.parse(readFileSync(new URL(`../locale/${locale}.json`, import.meta.url), 'utf8'));
-  check(metadata.meta.title === 'dsh-video-bridge', `${locale}: plugin title uses the plugin name`);
+  check(metadata.meta.title === '视频生成', `${locale}: plugin title uses the display name`);
 }
+const pluginPackage = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+check(pluginPackage.name === '@local/dsh-video-bridge', 'package name keeps the dsh-video-bridge identity');
 check(PROVIDER_IDS.join(',') === 'dramily,hailuo,vidu,updream,jimeng', 'one provider schema entry exists for every vendor');
 check(PROVIDERS.every((provider) => typeof provider.name === 'string' && provider.name.length > 0 && provider.auth?.kind), 'every provider has a label and credential description');
 check(PROVIDERS.every((provider) => provider.configGroups.length > 0 && provider.capabilities.length > 0 && provider.actions.length > 0 && provider.tools.length > 0), 'every provider declares config, capabilities, actions and tools');

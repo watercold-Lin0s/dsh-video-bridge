@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "dsh-video-bridge",
+    "title": "视频生成",
     "description": "原生整合视频桥接、Updream 与即梦：统一设置、工具和凭据库，不加载独立子插件。",
     "detail": "docs/DETAIL.md"
   }

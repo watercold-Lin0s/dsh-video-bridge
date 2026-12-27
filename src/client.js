@@ -583,7 +583,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dvb-head' },
           h('div', { className: 'dvb-head-icon', 'aria-hidden': true }, 'VB'),
           h('div', { className: 'dvb-head-copy' },
-            h('h2', { className: 'dvb-head-title' }, 'dsh-video-bridge'),
+            h('h2', { className: 'dvb-head-title' }, '视频生成'),
             h('p', { className: 'dvb-head-desc' }, '所有供应商共用同一套页签结构：概览 → 凭据 → 操作 → 能力 → 持久配置 → 模型工具 → 完整状态。'))),
         catalogError && h(Notice, { tone: 'err' }, `读取供应商目录失败：${catalogError}`),
         !catalogError && catalog.length === 0 && h(Notice, { tone: '' }, '正在读取供应商目录…'),
@@ -601,7 +601,7 @@ window.__ModuleLoader__.load({
             name: 'settings.section',
             id: 'dsh-video-bridge',
             order: 37,
-            label: () => 'dsh-video-bridge',
+            label: () => '视频生成',
           }, App);
           return () => { try { dispose(); } catch { /* already gone */ } };
         });

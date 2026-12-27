@@ -25,14 +25,14 @@ async function credentialFor(settings, platform) {
   if (mode === 'api') {
     const entry = await readApiKey(settings.credentials, platform);
     if (entry === undefined) {
-      throw new Error(`${platform} 当前为官方 API 模式，但还没有配置 API Key。请打开 DSH 设置 → dsh-video-bridge → ${platform} 保存官方 API Key。`);
+      throw new Error(`${platform} 当前为官方 API 模式，但还没有配置 API Key。请打开 DSH 设置 → 视频生成 → ${platform} 保存官方 API Key。`);
     }
     return { credential: entry.apiKey, mode };
   }
   const entry = await readCookie(settings.credentials, platform);
   if (entry === undefined) {
     throw new Error(
-      `${platform} 还没有配置浏览器 Cookie。请打开 DSH 设置 → dsh-video-bridge，粘贴浏览器里的 Cookie，或切换为已配置 API Key 的官方 API 模式。`,
+      `${platform} 还没有配置浏览器 Cookie。请打开 DSH 设置 → 视频生成，通过浏览器登录窗口获取 Cookie，或切换为已配置 API Key 的官方 API 模式。`,
     );
   }
   return { credential: entry.cookie, mode };
