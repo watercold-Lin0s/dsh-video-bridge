@@ -17,7 +17,7 @@
 
 ## 浏览器登录
 
-Dramily、海螺、Vidu、即梦的凭据区都提供“打开浏览器登录窗口”。插件会启动本机已安装的 Chromium 内核浏览器（Microsoft Edge、Google Chrome、Chromium 或 Brave，可用环境变量 `DSH_VIDEO_BRIDGE_BROWSER` 指定可执行文件），使用独立的临时浏览器配置打开平台登录页。用户在窗口内完成登录后回到设置页点击“我已完成登录”；插件只读取该平台允许的域名下的 Cookie，先做一次上游验证，验证通过后才写入 DSH 凭据库。Cookie 原值不会返回给设置页或打印到日志。
+Dramily、海螺、Vidu、即梦的凭据区都提供“打开浏览器登录窗口”。插件会启动本机已安装的 Chromium 内核浏览器（Microsoft Edge、Google Chrome、Chromium 或 Brave，可用环境变量 `DSH_VIDEO_BRIDGE_BROWSER` 指定可执行文件），使用独立的临时浏览器配置打开平台登录页。Vidu 的登录窗口固定打开创作平台登录页 `https://www.vidu.cn/login`；`vidu_base`（默认 `https://service.vidu.cn`）只是 API 后端地址，不会替代登录页。用户在窗口内完成登录后回到设置页点击“我已完成登录”；插件只读取该平台允许的域名下的 Cookie，先做一次上游验证，验证通过后才写入 DSH 凭据库。Cookie 原值不会返回给设置页或打印到日志。
 
 登录窗口使用临时配置，不读取用户日常浏览器的配置、密码或 Cookie，也不会把密码交给插件。成功后窗口自动关闭，取消或关闭设置页对应凭据区会清理临时配置。浏览器登录不可用时仍保留手动粘贴 Cookie 的备用入口；即梦也继续支持本机桌面客户端登录态。
 

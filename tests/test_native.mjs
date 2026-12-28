@@ -111,8 +111,12 @@ check(filteredCookie === 'session=nested; session=root', 'browser cookies keep o
 check(cookieHeaderFrom([{ name: 'x', value: '1', domain: 'notdramily.com', path: '/', expires: -1 }], ['dramily.com']) === '', 'browser cookie domain matching does not accept suffix lookalikes');
 check(['dramily', 'hailuo', 'vidu', 'jimeng'].every(isLoginPlatform) && !isLoginPlatform('updream'), 'browser login targets exactly the four cookie platforms');
 check(LOGIN_TARGETS.jimeng.loginUrl.startsWith('https://jimeng.jianying.com/') && LOGIN_TARGETS.hailuo.domains.includes('hailuoai.video'), 'browser login has built-in site login pages and cookie domains');
+const defaultViduTarget = loginTargetFor('vidu', {});
+check(defaultViduTarget.loginUrl === 'https://www.vidu.cn/login' && defaultViduTarget.domains.includes('vidu.cn') && defaultViduTarget.domains.includes('service.vidu.cn'), 'Vidu browser login opens the consumer login page instead of the API origin and still captures API-host cookies');
 const customTarget = loginTargetFor('vidu', { vidu_base: 'https://test.vidu.cn/path' });
-check(customTarget.loginUrl === 'https://test.vidu.cn/' && customTarget.domains.includes('test.vidu.cn') && customTarget.domains.includes('vidu.cn'), 'browser login follows a configured bridge base and keeps the vendor domain');
+check(customTarget.loginUrl === 'https://www.vidu.cn/login' && customTarget.domains.includes('test.vidu.cn') && customTarget.domains.includes('vidu.cn'), 'Vidu browser login keeps the consumer login page while collecting configured API host cookies');
+const customHailuoTarget = loginTargetFor('hailuo', { hailuo_base: 'https://test.hailuoai.video/path' });
+check(customHailuoTarget.loginUrl === 'https://test.hailuoai.video/' && customHailuoTarget.domains.includes('test.hailuoai.video') && customHailuoTarget.domains.includes('hailuoai.video'), 'other bridge platforms still follow a configured base for browser login');
 const browserOverride = findChromiumBrowser({ DSH_VIDEO_BRIDGE_BROWSER: process.execPath }, process.platform);
 check(browserOverride?.path === process.execPath, 'browser override resolves an explicit executable path');
 assert.throws(() => findChromiumBrowser({ DSH_VIDEO_BRIDGE_BROWSER: 'Z:/missing/browser.exe' }, 'win32'), /不可用/);

@@ -35,8 +35,10 @@ export const LOGIN_TARGETS = Object.freeze({
   }),
   vidu: Object.freeze({
     name: 'Vidu',
-    loginUrl: 'https://service.vidu.cn/',
+    // www.vidu.cn is the consumer login site; service.vidu.cn is only the API backend.
+    loginUrl: 'https://www.vidu.cn/login',
     domains: Object.freeze(['vidu.cn']),
+    followsBase: false,
   }),
   jimeng: Object.freeze({
     name: '即梦',
@@ -53,6 +55,8 @@ export function isLoginPlatform(platform) {
  * Resolve a platform's login URL and allowed cookie domains. For bridge
  * platforms a configured `base` URL widens/redirects the target to that origin,
  * so self-hosted or alternate regional endpoints still capture their own login.
+ * A platform may opt out with `followsBase: false` when its API base is not a
+ * browsable site (Vidu keeps its login on www.vidu.cn while `base` is the API).
  */
 export function loginTargetFor(platform, config = {}) {
   if (!isLoginPlatform(platform)) throw new Error(`该平台不支持浏览器登录：${platform}`);
@@ -66,7 +70,7 @@ export function loginTargetFor(platform, config = {}) {
     const settings = settingsFor(platform, config);
     const parsed = new URL(settings.base);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      loginUrl = `${parsed.origin}/`;
+      if (base.followsBase !== false) loginUrl = `${parsed.origin}/`;
       host = parsed.hostname.toLowerCase();
     }
   } catch {
