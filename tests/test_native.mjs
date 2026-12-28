@@ -49,7 +49,17 @@ function fakeContext(config) {
   };
   ctx.inject = (names, callback) => {
     if (names.includes('webServer')) callback({
-      webServer: { register(route) { routes.push(route); return () => {}; } },
+      webServer: {
+        register(route) {
+          // Match the real DSH host: one exact route per pathname, duplicates
+          // throw and abort the remaining registrations in the same block.
+          if (route.kind === 'exact' && routes.some((item) => item.kind === route.kind && item.path === route.path)) {
+            throw new Error(`webserver: duplicate ${route.kind} route "${route.path}"`);
+          }
+          routes.push(route);
+          return () => { const at = routes.indexOf(route); if (at !== -1) routes.splice(at, 1); };
+        },
+      },
     });
   };
   return ctx;

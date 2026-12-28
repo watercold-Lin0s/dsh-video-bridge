@@ -90,22 +90,33 @@ export function mountBridge(ctx, config, options = {}) {
 
   ctx.inject(['webServer'], (webCtx) => {
     const disposers = [];
+    // The DSH webServer keys exact routes by pathname alone: registering the
+    // same path twice throws and aborts the rest of this registration block.
+    // A path therefore owns one dispatcher, and methods share it.
+    const methodsByPath = new Map();
     const route = (path, method, handler) => {
-      disposers.push(webCtx.webServer.register({
-        kind: 'exact',
-        path,
-        handler: async (req, res) => {
-          if (req.method !== method) return json(res, 405, { ok: false, error: 'method not allowed' });
-          if (!isLoopback(req)) return json(res, 403, { ok: false, error: 'loopback only' });
-          try {
-            const result = await handler(req);
-            json(res, 200, { ok: true, data: result });
-          } catch (cause) {
-            lastError = String(cause?.message ?? cause);
-            json(res, 200, { ok: false, error: lastError });
-          }
-        },
-      }));
+      let methods = methodsByPath.get(path);
+      if (methods === undefined) {
+        methods = new Map();
+        methodsByPath.set(path, methods);
+        disposers.push(webCtx.webServer.register({
+          kind: 'exact',
+          path,
+          handler: async (req, res) => {
+            const run = methods.get(req.method);
+            if (run === undefined) return json(res, 405, { ok: false, error: 'method not allowed' });
+            if (!isLoopback(req)) return json(res, 403, { ok: false, error: 'loopback only' });
+            try {
+              const result = await run(req);
+              json(res, 200, { ok: true, data: result });
+            } catch (cause) {
+              lastError = String(cause?.message ?? cause);
+              json(res, 200, { ok: false, error: lastError });
+            }
+          },
+        }));
+      }
+      methods.set(method, handler);
     };
 
     route(`${ROUTE_BASE}/status`, 'GET', async () => ({

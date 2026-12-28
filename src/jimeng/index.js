@@ -574,24 +574,34 @@ export function mountJimeng(ctx, rawConfig, options = {}) {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       res.end(JSON.stringify(body))
     }
+    // One exact route per pathname: the DSH webServer throws on duplicates,
+    // so POST and DELETE on the same path share a single dispatcher.
+    const methodsByPath = new Map()
     const route = (path, method, handler) => {
-      disposers.push(webCtx.webServer.register({
-        kind: 'exact',
-        path,
-        handler: async (req, res) => {
-          if (req.method !== method) return send(res, 405, { ok: false, error: 'method not allowed' })
-          const address = req.socket?.remoteAddress ?? ''
-          if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)) {
-            return send(res, 403, { ok: false, error: 'loopback only' })
-          }
-          try {
-            const result = await handler(req)
-            send(res, 200, { ok: true, data: result })
-          } catch (cause) {
-            send(res, 200, { ok: false, error: String(cause?.message ?? cause) })
-          }
-        },
-      }))
+      let methods = methodsByPath.get(path)
+      if (methods === undefined) {
+        methods = new Map()
+        methodsByPath.set(path, methods)
+        disposers.push(webCtx.webServer.register({
+          kind: 'exact',
+          path,
+          handler: async (req, res) => {
+            const run = methods.get(req.method)
+            if (run === undefined) return send(res, 405, { ok: false, error: 'method not allowed' })
+            const address = req.socket?.remoteAddress ?? ''
+            if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)) {
+              return send(res, 403, { ok: false, error: 'loopback only' })
+            }
+            try {
+              const result = await run(req)
+              send(res, 200, { ok: true, data: result })
+            } catch (cause) {
+              send(res, 200, { ok: false, error: String(cause?.message ?? cause) })
+            }
+          },
+        }))
+      }
+      methods.set(method, handler)
     }
     const readBody = async (req, limit = 1024 * 1024) => {
       const chunks = []
